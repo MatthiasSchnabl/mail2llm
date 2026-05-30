@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use anyhow::{bail, Result};
 use clap::{Parser, ValueEnum};
 
+use crate::scanner::{self, ScanOptions};
+
 /// Convert `.eml` and `.msg` mail files to Markdown and/or HTML.
 #[derive(Debug, Parser, Clone, PartialEq, Eq)]
 #[command(name = "mail2llm", version, about)]
@@ -45,10 +47,42 @@ pub enum OutputFormat {
     Both,
 }
 
-/// Validates CLI options. Conversion is implemented in later backlog items.
+/// Validates CLI options and scans for mail files. Conversion follows in later items.
 pub fn run(cli: Cli) -> Result<()> {
     validate(&cli)?;
-    // P1: contract only – no conversion yet.
+
+    let scan_result = scanner::scan(
+        &cli.input,
+        ScanOptions {
+            recursive: cli.recursive,
+        },
+    );
+
+    let eml_count = scan_result
+        .files
+        .iter()
+        .filter(|f| f.kind == scanner::MailFileKind::Eml)
+        .count();
+    let msg_count = scan_result
+        .files
+        .iter()
+        .filter(|f| f.kind == scanner::MailFileKind::Msg)
+        .count();
+
+    println!(
+        "Found {} mail file(s) ({} .eml, {} .msg)",
+        scan_result.files.len(),
+        eml_count,
+        msg_count
+    );
+
+    if !scan_result.warnings.is_empty() {
+        eprintln!("{} warning(s):", scan_result.warnings.len());
+        for warning in &scan_result.warnings {
+            eprintln!("  {}: {}", warning.path.display(), warning.message);
+        }
+    }
+
     Ok(())
 }
 

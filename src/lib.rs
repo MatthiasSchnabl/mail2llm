@@ -12,3 +12,4 @@ pub mod scanner;
 pub mod warnings;
 
 pub use cli::{Cli, OutputFormat};
+pub use scanner::{MailFileKind, ScanOptions, ScanResult, ScanWarning, ScannedMailFile};
