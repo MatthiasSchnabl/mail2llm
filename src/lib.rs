@@ -16,5 +16,6 @@ pub use model::{
     Attachment, BodyKind, BodyOrigin, HeaderField, InlineResource, Mailbox, MessageBody,
     MessageFormat, MessageHeaders, NormalizedMessage, SelectedBody, StyledRun, TextStyle,
 };
+pub use parser_eml::parse_eml;
 pub use scanner::{MailFileKind, ScanOptions, ScanResult, ScanWarning, ScannedMailFile};
 pub use warnings::{ConversionWarning, WarningCode, WarningSeverity};

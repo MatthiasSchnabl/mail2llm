@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use anyhow::{bail, Result};
 use clap::{Parser, ValueEnum};
 
-use crate::scanner::{self, ScanOptions};
+use crate::parser_eml;
+use crate::scanner::{self, MailFileKind, ScanOptions};
+use crate::warnings::WarningSeverity;
 
 /// Convert `.eml` and `.msg` mail files to Markdown and/or HTML.
 #[derive(Debug, Parser, Clone, PartialEq, Eq)]
@@ -77,13 +79,55 @@ pub fn run(cli: Cli) -> Result<()> {
     );
 
     if !scan_result.warnings.is_empty() {
-        eprintln!("{} warning(s):", scan_result.warnings.len());
+        eprintln!("{} scan warning(s):", scan_result.warnings.len());
         for warning in &scan_result.warnings {
             eprintln!("  {}: {}", warning.path.display(), warning.message);
         }
     }
 
+    let mut parsed_eml = 0usize;
+    for file in &scan_result.files {
+        if file.kind != MailFileKind::Eml {
+            continue;
+        }
+        match parser_eml::parse_eml(&file.path) {
+            Ok(message) => {
+                parsed_eml += 1;
+                println!(
+                    "  parsed {}: subject={:?}, bodies={}, warnings={}",
+                    file.path.display(),
+                    message.subject(),
+                    message.bodies.len(),
+                    message.warnings.len()
+                );
+                for warning in &message.warnings {
+                    eprintln!(
+                        "    [{}] {}: {}",
+                        severity_label(warning.severity),
+                        warning.code.as_str(),
+                        warning.message
+                    );
+                }
+            }
+            Err(err) => {
+                eprintln!("  failed to parse {}: {err:#}", file.path.display());
+            }
+        }
+    }
+
+    if parsed_eml > 0 {
+        println!("Parsed {parsed_eml} .eml file(s)");
+    }
+
     Ok(())
+}
+
+fn severity_label(severity: WarningSeverity) -> &'static str {
+    match severity {
+        WarningSeverity::Info => "info",
+        WarningSeverity::Warning => "warning",
+        WarningSeverity::Error => "error",
+    }
 }
 
 fn validate(cli: &Cli) -> Result<()> {
