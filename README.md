@@ -4,7 +4,7 @@ Rust CLI to convert `.eml` and `.msg` mail files to Markdown and HTML for LLM in
 
 ## Status
 
-P1–P2: CLI skeleton and mail file scanner — no conversion yet.
+P1–P3: CLI, mail file scanner, and `NormalizedMessage` model — no conversion yet.
 
 ## Build
 
