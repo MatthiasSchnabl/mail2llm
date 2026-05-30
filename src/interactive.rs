@@ -1,10 +1,11 @@
 //! Interaktiver Assistent (TTY): Ordner, Dateiauswahl, Konvertierungsoptionen.
+//!
+//! Auswahl per Pfeiltasten, Leertaste (Mehrfachauswahl) und Enter.
 
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use console::{style, Term};
-use dialoguer::{theme::ColorfulTheme, Confirm, Input};
+use console::Term;
+use dialoguer::{theme::ColorfulTheme, Confirm, Input, MultiSelect, Select};
 
 use crate::cli::{Cli, OutputFormat};
 use crate::error::{Mail2llmError, Result};
@@ -22,7 +23,7 @@ pub fn run(cli: &mut Cli) -> Result<()> {
     writeln_steps(&term, "Willkommen bei mail2llm")?;
     writeln_steps(
         &term,
-        "Sie werden durch Eingabe, Dateiauswahl und Konvertierung geführt.",
+        "Steuerung: Pfeiltasten bewegen, Leertaste an/aus, Enter bestätigen.",
     )?;
     let _ = term.write_line("");
 
@@ -47,14 +48,14 @@ pub fn run(cli: &mut Cli) -> Result<()> {
         });
     }
 
-    let selected = select_files_interactive(&term, &scan)?;
+    let selected = select_files_with_arrows(&theme, &scan)?;
     if selected.is_empty() {
         return Err(Mail2llmError::Cancelled);
     }
 
     let output = prompt_path(&theme, "Ausgabeordner", DEFAULT_OUTPUT)?;
 
-    let options = select_conversion_options(&term, recursive)?;
+    let options = select_conversion_with_arrows(&theme, recursive)?;
     apply_options(cli, input, output, selected, options);
     Ok(())
 }
@@ -83,100 +84,120 @@ fn apply_options(
     cli.recursive = options.recursive;
     cli.overwrite = options.overwrite;
     cli.selected_files = Some(selected);
-    // Nach dem Assistenten nicht erneut interaktiv starten.
     cli.batch = true;
     cli.quiet = false;
 }
 
-fn select_files_interactive(term: &Term, scan: &ScanResult) -> Result<Vec<ScannedMailFile>> {
-    writeln_steps(term, "Gefundene Dateien:")?;
-    for (index, file) in scan.files.iter().enumerate() {
-        let kind = match file.kind {
-            MailFileKind::Eml => "eml",
-            MailFileKind::Msg => "msg",
-        };
-        let name = file
-            .path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("?");
-        let _ = term.write_line(&format!(
-            "  {:>2}. {}  ({kind})",
-            index + 1,
-            style(name).bold()
-        ));
-    }
-    let _ = term.write_line("");
-    writeln_steps(
-        term,
-        "Auswahl: Nummern durch Komma (z. B. 1,3), A = alle, Enter = bestätigen",
-    )?;
+fn select_files_with_arrows(
+    theme: &ColorfulTheme,
+    scan: &ScanResult,
+) -> Result<Vec<ScannedMailFile>> {
+    let labels: Vec<String> = scan.files.iter().map(file_list_label).collect();
+    let defaults = vec![true; labels.len()];
 
-    loop {
-        print!("> ");
-        io::stdout().flush().map_err(std_io_error)?;
-        let mut line = String::new();
-        io::stdin().read_line(&mut line).map_err(std_io_error)?;
-        let line = line.trim();
-        if line.is_empty() {
-            writeln_steps(term, "Bitte mindestens eine Nummer oder A eingeben.")?;
-            continue;
-        }
-        match parse_file_selection(line, scan.files.len()) {
-            Ok(indices) => {
-                let selected: Vec<_> = indices
-                    .into_iter()
-                    .map(|i| scan.files[i].clone())
-                    .collect();
-                let _ = term.write_line(&format!(
-                    "{} Datei(en) ausgewählt.",
-                    selected.len()
-                ));
-                return Ok(selected);
-            }
-            Err(message) => {
-                let _ = term.write_line(&style(message).yellow().to_string());
-            }
-        }
+    let picked = MultiSelect::with_theme(theme)
+        .with_prompt("Welche Dateien konvertieren? (↑↓ · Leertaste · Enter)")
+        .items(&labels)
+        .defaults(&defaults)
+        .interact()
+        .map_err(dialoguer_error)?;
+
+    if picked.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    Ok(picked
+        .into_iter()
+        .map(|index| scan.files[index].clone())
+        .collect())
+}
+
+fn select_conversion_with_arrows(
+    theme: &ColorfulTheme,
+    scan_was_recursive: bool,
+) -> Result<ConversionChoices> {
+    let format_idx = Select::with_theme(theme)
+        .with_prompt("Ausgabeformat (↑↓ · Enter)")
+        .items(&[
+            "Nur Markdown (.md)",
+            "Nur HTML",
+            "Markdown und HTML",
+        ])
+        .default(2)
+        .interact()
+        .map_err(dialoguer_error)?;
+
+    let format = format_from_menu_index(format_idx).ok_or(Mail2llmError::Cancelled)?;
+
+    const EXTRA_ASSETS: usize = 0;
+    const EXTRA_MANIFEST: usize = 1;
+    let extras = MultiSelect::with_theme(theme)
+        .with_prompt("Zusatzoptionen — optional (↑↓ · Leertaste · Enter)")
+        .items(&[
+            "Anhänge und Inline-Bilder extrahieren",
+            "JSON-Manifest pro Mail schreiben",
+        ])
+        .interact()
+        .map_err(dialoguer_error)?;
+
+    let overwrite_idx = Select::with_theme(theme)
+        .with_prompt("Bestehende Ausgabedateien (↑↓ · Enter)")
+        .items(&[
+            "Überspringen (skip)",
+            "Abbrechen bei Konflikt (fail)",
+            "Ersetzen (replace)",
+        ])
+        .default(0)
+        .interact()
+        .map_err(dialoguer_error)?;
+
+    let overwrite = overwrite_from_menu_index(overwrite_idx).ok_or(Mail2llmError::Cancelled)?;
+
+    let choices = ConversionChoices {
+        format,
+        assets: extras.contains(&EXTRA_ASSETS),
+        manifest: extras.contains(&EXTRA_MANIFEST),
+        recursive: scan_was_recursive,
+        overwrite,
+    };
+
+    print_conversion_summary(&choices)?;
+    Ok(choices)
+}
+
+fn file_list_label(file: &ScannedMailFile) -> String {
+    let kind = match file.kind {
+        MailFileKind::Eml => "eml",
+        MailFileKind::Msg => "msg",
+    };
+    let name = file
+        .path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("?");
+    format!("{name}  ({kind})")
+}
+
+fn format_from_menu_index(index: usize) -> Option<OutputFormat> {
+    match index {
+        0 => Some(OutputFormat::Md),
+        1 => Some(OutputFormat::Html),
+        2 => Some(OutputFormat::Both),
+        _ => None,
     }
 }
 
-fn select_conversion_options(term: &Term, scan_was_recursive: bool) -> Result<ConversionChoices> {
-    let _ = term.write_line("");
-    writeln_steps(term, "Konvertierung — Optionen per Nummer wählen:")?;
-    let _ = term.write_line("  [1] Nur Markdown (.md)");
-    let _ = term.write_line("  [2] Nur HTML");
-    let _ = term.write_line("  [3] Markdown und HTML");
-    let _ = term.write_line("  [4] Anhänge und Inline-Bilder extrahieren (--assets)");
-    let _ = term.write_line("  [5] JSON-Manifest pro Mail (--manifest)");
-    let _ = term.write_line("  [6] Bestehende Ausgaben überspringen (skip)");
-    let _ = term.write_line("  [7] Bei vorhandener Ausgabe abbrechen (fail)");
-    let _ = term.write_line("  [8] Vorhandene Ausgaben ersetzen (replace)");
-    let _ = term.write_line("");
-    writeln_steps(
-        term,
-        "Eingabe: Format (1–3) und Zusatzoptionen (4–8), z. B. \"3 4 5 8\"",
-    )?;
-    writeln_steps(term, "Leer + Enter = Standard: Markdown + HTML, skip")?;
-
-    loop {
-        print!("> ");
-        io::stdout().flush().map_err(std_io_error)?;
-        let mut line = String::new();
-        io::stdin().read_line(&mut line).map_err(std_io_error)?;
-        match parse_conversion_selection(line.trim(), scan_was_recursive) {
-            Ok(choices) => {
-                print_conversion_summary(term, &choices)?;
-                return Ok(choices);
-            }
-            Err(message) => {
-                let _ = term.write_line(&style(message).yellow().to_string());
-            }
-        }
+fn overwrite_from_menu_index(index: usize) -> Option<OverwriteMode> {
+    match index {
+        0 => Some(OverwriteMode::Skip),
+        1 => Some(OverwriteMode::Fail),
+        2 => Some(OverwriteMode::Replace),
+        _ => None,
     }
 }
 
-fn print_conversion_summary(term: &Term, choices: &ConversionChoices) -> Result<()> {
+fn print_conversion_summary(choices: &ConversionChoices) -> Result<()> {
+    let term = Term::stdout();
     let format = match choices.format {
         OutputFormat::Md => "Markdown",
         OutputFormat::Html => "HTML",
@@ -188,7 +209,7 @@ fn print_conversion_summary(term: &Term, choices: &ConversionChoices) -> Result<
         OverwriteMode::Replace => "ersetzen",
     };
     let _ = term.write_line("");
-    writeln_steps(term, "Gewählt:")?;
+    writeln_steps(&term, "Gewählt:")?;
     let _ = term.write_line(&format!("  Format: {format}"));
     let _ = term.write_line(&format!(
         "  Anhänge: {}",
@@ -206,8 +227,9 @@ fn print_conversion_summary(term: &Term, choices: &ConversionChoices) -> Result<
     Ok(())
 }
 
-/// Parst Dateiauswahl: `A`, `1`, `1,3`, `1 3`.
-pub fn parse_file_selection(line: &str, file_count: usize) -> std::result::Result<Vec<usize>, &'static str> {
+/// Parst Dateiauswahl per Text (Tests): `A`, `1`, `1,3`.
+#[cfg(test)]
+fn parse_file_selection(line: &str, file_count: usize) -> std::result::Result<Vec<usize>, &'static str> {
     if file_count == 0 {
         return Err("Keine Dateien vorhanden.");
     }
@@ -239,7 +261,8 @@ pub fn parse_file_selection(line: &str, file_count: usize) -> std::result::Resul
     Ok(indices)
 }
 
-/// Parst Konvertierungszeile; leer = Standard both + skip.
+/// Parst Konvertierungszeile per Text (Tests); leer = Standard both + skip.
+#[cfg(test)]
 fn parse_conversion_selection(
     line: &str,
     scan_was_recursive: bool,
@@ -323,13 +346,6 @@ fn dialoguer_error(err: dialoguer::Error) -> Mail2llmError {
     }
 }
 
-fn std_io_error(source: std::io::Error) -> Mail2llmError {
-    Mail2llmError::Io {
-        context: "Eingabe".into(),
-        source,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -347,6 +363,18 @@ mod tests {
     }
 
     #[test]
+    fn format_menu_indices() {
+        assert_eq!(format_from_menu_index(0), Some(OutputFormat::Md));
+        assert_eq!(format_from_menu_index(2), Some(OutputFormat::Both));
+        assert_eq!(format_from_menu_index(9), None);
+    }
+
+    #[test]
+    fn overwrite_menu_indices() {
+        assert_eq!(overwrite_from_menu_index(2), Some(OverwriteMode::Replace));
+    }
+
+    #[test]
     fn parse_conversion_default_empty() {
         let c = parse_conversion_selection("", true).unwrap();
         assert_eq!(c.format, OutputFormat::Both);
@@ -361,5 +389,15 @@ mod tests {
         assert_eq!(c.format, OutputFormat::Md);
         assert!(c.assets);
         assert_eq!(c.overwrite, OverwriteMode::Replace);
+    }
+
+    #[test]
+    fn file_list_label_contains_name_and_kind() {
+        let label = file_list_label(&ScannedMailFile {
+            path: PathBuf::from("/tmp/test.eml"),
+            kind: MailFileKind::Eml,
+        });
+        assert!(label.contains("test.eml"));
+        assert!(label.contains("(eml)"));
     }
 }
