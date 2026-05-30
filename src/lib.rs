@@ -19,6 +19,8 @@ pub use model::{
 };
 pub use parser_eml::parse_eml;
 pub use parser_msg::parse_msg;
-pub use render_md::{md_output_path, render_message};
+pub use render_html::{html_output_path, render_message as render_html_message};
+pub use render_md::{md_output_path, render_message as render_markdown_message};
+pub use sanitize::{sanitize_mail_html, SanitizeResult};
 pub use scanner::{MailFileKind, ScanOptions, ScanResult, ScanWarning, ScannedMailFile};
 pub use warnings::{ConversionWarning, WarningCode, WarningSeverity};

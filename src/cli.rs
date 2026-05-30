@@ -9,6 +9,7 @@ use std::fs;
 
 use crate::parser_eml;
 use crate::parser_msg;
+use crate::render_html;
 use crate::render_md;
 use crate::scanner::{self, MailFileKind, ScanOptions};
 use crate::warnings::WarningSeverity;
@@ -90,7 +91,8 @@ pub fn run(cli: Cli) -> Result<()> {
     }
 
     let write_md = matches!(cli.format, OutputFormat::Md | OutputFormat::Both);
-    if write_md {
+    let write_html = matches!(cli.format, OutputFormat::Html | OutputFormat::Both);
+    if write_md || write_html {
         fs::create_dir_all(&cli.output).with_context(|| {
             format!(
                 "failed to create output directory: {}",
@@ -102,6 +104,7 @@ pub fn run(cli: Cli) -> Result<()> {
     let mut parsed_eml = 0usize;
     let mut parsed_msg = 0usize;
     let mut rendered_md = 0usize;
+    let mut rendered_html = 0usize;
     for file in &scan_result.files {
         let parse_result = match file.kind {
             MailFileKind::Eml => parser_eml::parse_eml(&file.path),
@@ -145,6 +148,21 @@ pub fn run(cli: Cli) -> Result<()> {
                         }
                     }
                 }
+                if write_html {
+                    match write_html_file(&cli, &file.path, &message) {
+                        Ok(written) => {
+                            if written {
+                                rendered_html += 1;
+                            }
+                        }
+                        Err(err) => {
+                            eprintln!(
+                                "  failed to write html for {}: {err:#}",
+                                file.path.display()
+                            );
+                        }
+                    }
+                }
             }
             Err(err) => {
                 eprintln!("  failed to parse {}: {err:#}", file.path.display());
@@ -161,6 +179,12 @@ pub fn run(cli: Cli) -> Result<()> {
     if write_md && rendered_md > 0 {
         println!(
             "Wrote {rendered_md} markdown file(s) to {}",
+            cli.output.display()
+        );
+    }
+    if write_html && rendered_html > 0 {
+        println!(
+            "Wrote {rendered_html} html file(s) to {}",
             cli.output.display()
         );
     }
@@ -194,6 +218,33 @@ fn write_markdown_file(
     let markdown = render_md::render_message(message);
     fs::write(&out_path, markdown)
         .with_context(|| format!("failed to write markdown file: {}", out_path.display()))?;
+    println!("  wrote {}", out_path.display());
+    Ok(true)
+}
+
+fn write_html_file(
+    cli: &Cli,
+    source_mail: &std::path::Path,
+    message: &crate::NormalizedMessage,
+) -> Result<bool> {
+    let out_path = render_html::html_output_path(&cli.output, &cli.input, source_mail);
+    if out_path.exists() {
+        eprintln!("  skip html {}: file already exists", out_path.display());
+        return Ok(false);
+    }
+
+    if let Some(parent) = out_path.parent() {
+        fs::create_dir_all(parent).with_context(|| {
+            format!(
+                "failed to create output parent directory: {}",
+                parent.display()
+            )
+        })?;
+    }
+
+    let html = render_html::render_message(message);
+    fs::write(&out_path, html)
+        .with_context(|| format!("failed to write html file: {}", out_path.display()))?;
     println!("  wrote {}", out_path.display());
     Ok(true)
 }

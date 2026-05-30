@@ -10,6 +10,10 @@ P5: Markdown renderer (`NormalizedMessage` → `.md` for `.eml` and `.msg` with 
 
 P5b: HTML mail bodies are converted with a **limited** built-in HTML→Markdown pass (common tags only; no CSS). See `src/html_to_md.rs` for supported tags and limits.
 
+P6: `.msg` parser via `msg_parser` → same `NormalizedMessage` pipeline as EML.
+
+P7: HTML renderer with `ammonia` sanitization (`--format html` or `both`). Mail HTML is stripped of scripts, event handlers, external images, and disallowed inline styles.
+
 ## Build
 
 ```bash
