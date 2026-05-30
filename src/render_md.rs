@@ -2,7 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::html_to_md::html_to_markdown;
+use crate::html_to_md::html_to_markdown_with_refs;
+use crate::render_context::ImageRefMap;
 use crate::model::{
     Attachment, BodyKind, InlineResource, Mailbox, MessageBody, MessageFormat, NormalizedMessage,
     StyledRun, TextStyle,
@@ -16,12 +17,32 @@ pub(crate) const HTML_CONVERTED_NOTE: &str =
 pub(crate) const HTML_CONVERSION_FAILED: &str =
     "_Body was HTML, but conversion failed. Raw HTML omitted._";
 
+/// Options for markdown rendering (e.g. resolved inline image paths).
+#[derive(Debug, Clone, Copy)]
+pub struct MarkdownRenderOptions<'a> {
+    pub image_refs: &'a ImageRefMap,
+}
+
 /// Render a [`NormalizedMessage`] as Markdown.
 pub fn render_message(message: &NormalizedMessage) -> String {
+    let empty_refs = ImageRefMap::default();
+    render_message_with_options(
+        message,
+        &MarkdownRenderOptions {
+            image_refs: &empty_refs,
+        },
+    )
+}
+
+/// Render a [`NormalizedMessage`] as Markdown with asset/image resolution.
+pub fn render_message_with_options(
+    message: &NormalizedMessage,
+    options: &MarkdownRenderOptions<'_>,
+) -> String {
     let mut out = String::new();
     render_heading(&mut out, message);
     render_metadata_section(&mut out, message);
-    render_body_section(&mut out, message);
+    render_body_section(&mut out, message, options);
     render_attachments_section(&mut out, &message.attachments);
     render_inline_resources_section(&mut out, &message.inline_resources);
     render_styled_runs_section(&mut out, &message.styled_runs);
@@ -59,7 +80,11 @@ fn render_metadata_section(out: &mut String, message: &NormalizedMessage) {
     );
 }
 
-fn render_body_section(out: &mut String, message: &NormalizedMessage) {
+fn render_body_section(
+    out: &mut String,
+    message: &NormalizedMessage,
+    options: &MarkdownRenderOptions<'_>,
+) {
     out.push_str("\n## Body\n");
     match resolve_selected_body(message) {
         None => {
@@ -74,7 +99,7 @@ fn render_body_section(out: &mut String, message: &NormalizedMessage) {
                 }
             }
             BodyKind::Html | BodyKind::GeneratedHtml => {
-                render_html_body(out, &body.content);
+                render_html_body(out, &body.content, options.image_refs);
             }
         },
     }
@@ -137,8 +162,8 @@ fn render_warnings_section(out: &mut String, warnings: &[ConversionWarning]) {
     }
 }
 
-fn render_html_body(out: &mut String, html: &str) {
-    match html_to_markdown(html) {
+fn render_html_body(out: &mut String, html: &str, image_refs: &ImageRefMap) {
+    match html_to_markdown_with_refs(html, image_refs) {
         Some(markdown) => {
             out.push_str(HTML_CONVERTED_NOTE);
             out.push_str("\n\n");

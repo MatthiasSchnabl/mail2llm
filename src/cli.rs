@@ -7,11 +7,12 @@ use clap::{Parser, ValueEnum};
 
 use crate::assets::{self, ManifestInput};
 use crate::error::{Mail2llmError, Result};
-use crate::io_util::write_file_if_absent;
+use crate::overwrite::{write_output_file, OverwriteMode, WriteOutcome};
 use crate::parsed_mail::ParsedMail;
 use crate::paths::MailOutputPaths;
+use crate::render_context::build_image_ref_map;
 use crate::render_html;
-use crate::render_md;
+use crate::render_md::{self, MarkdownRenderOptions};
 use crate::scanner::{self, MailFileKind, ScanOptions};
 use crate::warnings::WarningSeverity;
 
@@ -42,6 +43,10 @@ pub struct Cli {
     /// Extract attachments and inline assets to sidecar directories.
     #[arg(long, default_value_t = false)]
     pub assets: bool,
+
+    /// When an output file or asset directory already exists: skip, fail, or replace.
+    #[arg(long, value_enum, default_value_t = OverwriteMode::Skip)]
+    pub overwrite: OverwriteMode,
 }
 
 /// Supported output formats for `--format`.
@@ -152,34 +157,23 @@ fn process_mail(
 
     let paths = MailOutputPaths::new(&cli.output, &cli.input, &parsed.source_path);
 
-    let md_written = if write_md {
-        write_rendered_file(&paths.markdown(), &render_md::render_message(message))?
-    } else {
-        false
-    };
-    if md_written {
-        summary.rendered_md += 1;
-        println!("  wrote {}", paths.markdown().display());
-    }
-
-    let html_written = if write_html {
-        write_rendered_file(&paths.html(), &render_html::render_message(message))?
-    } else {
-        false
-    };
-    if html_written {
-        summary.rendered_html += 1;
-        println!("  wrote {}", paths.html().display());
-    }
-
     let written_assets = if cli.assets {
-        match assets::write_asset_payloads(&paths, &parsed.attachment_payloads) {
+        match assets::write_asset_payloads(
+            &paths,
+            &parsed.attachment_payloads,
+            cli.overwrite,
+        ) {
             Ok(assets) => {
                 if !assets.is_empty() {
                     summary.written_asset_dirs += 1;
                     println!(
                         "  wrote {} asset(s) to {}",
                         assets.len(),
+                        paths.assets_dir().display()
+                    );
+                } else if paths.assets_dir().exists() && cli.overwrite == OverwriteMode::Skip {
+                    eprintln!(
+                        "  skip assets {}: directory already exists",
                         paths.assets_dir().display()
                     );
                 }
@@ -197,6 +191,38 @@ fn process_mail(
         Vec::new()
     };
 
+    let image_refs = build_image_ref_map(&paths.markdown(), &paths, &written_assets);
+
+    let md_written = if write_md {
+        let md = render_md::render_message_with_options(
+            message,
+            &MarkdownRenderOptions {
+                image_refs: &image_refs,
+            },
+        );
+        write_rendered_file(&paths.markdown(), &md, cli.overwrite)?
+    } else {
+        false
+    };
+    if md_written {
+        summary.rendered_md += 1;
+        println!("  wrote {}", paths.markdown().display());
+    }
+
+    let html_written = if write_html {
+        write_rendered_file(
+            &paths.html(),
+            &render_html::render_message(message),
+            cli.overwrite,
+        )?
+    } else {
+        false
+    };
+    if html_written {
+        summary.rendered_html += 1;
+        println!("  wrote {}", paths.html().display());
+    }
+
     if cli.manifest {
         let manifest = assets::build_manifest(ManifestInput {
             message,
@@ -207,7 +233,7 @@ fn process_mail(
             assets: &written_assets,
             extra_warnings: &[],
         });
-        if let Err(err) = assets::write_manifest_file(&paths, &manifest) {
+        if let Err(err) = assets::write_manifest_file(&paths, &manifest, cli.overwrite) {
             eprintln!(
                 "  failed to write manifest for {}: {err}",
                 parsed.source_path.display()
@@ -221,13 +247,14 @@ fn process_mail(
     Ok(())
 }
 
-fn write_rendered_file(path: &Path, contents: &str) -> Result<bool> {
-    if path.exists() {
-        eprintln!("  skip {}: file already exists", path.display());
-        return Ok(false);
+fn write_rendered_file(path: &Path, contents: &str, mode: OverwriteMode) -> Result<bool> {
+    match write_output_file(path, contents.as_bytes(), mode)? {
+        WriteOutcome::Skipped => {
+            eprintln!("  skip {}: file already exists", path.display());
+            Ok(false)
+        }
+        WriteOutcome::Created | WriteOutcome::Replaced => Ok(true),
     }
-    write_file_if_absent(path, contents.as_bytes())?;
-    Ok(true)
 }
 
 fn print_scan_summary(scan_result: &scanner::ScanResult) {
@@ -350,6 +377,24 @@ mod tests {
     }
 
     #[test]
+    fn overwrite_flag_parses() {
+        let dir = tempfile_input();
+        let parsed = Cli::try_parse_from([
+            "mail2llm",
+            "--input",
+            dir.to_str().unwrap(),
+            "--output",
+            "/tmp/out",
+            "--format",
+            "md",
+            "--overwrite",
+            "replace",
+        ])
+        .unwrap();
+        assert_eq!(parsed.overwrite, OverwriteMode::Replace);
+    }
+
+    #[test]
     fn all_flags_parse() {
         let dir = tempfile_input();
         let parsed = Cli::try_parse_from([
@@ -379,6 +424,7 @@ mod tests {
             recursive: false,
             manifest: false,
             assets: false,
+            overwrite: OverwriteMode::Skip,
         };
         let err = run(cli).unwrap_err();
         assert!(matches!(err, Mail2llmError::InputNotFound { .. }));

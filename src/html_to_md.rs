@@ -1,15 +1,23 @@
 //! Limited HTML fragment → Markdown conversion for mail bodies (P5b).
 //!
 //! Supports common inline/block tags in typical mail HTML. Not a full HTML renderer:
-//! no CSS, tables are flattened to text, and unknown tags contribute text content only.
+//! no CSS; tables are flattened to key/value lines or pipe-separated rows, and unknown
+//! tags contribute text content only.
 
 use std::collections::HashMap;
+
+use crate::render_context::ImageRefMap;
 
 /// Converts an HTML mail body fragment to readable Markdown-ish text.
 ///
 /// Returns `None` when no meaningful text could be extracted (e.g. empty after stripping).
 pub fn html_to_markdown(html: &str) -> Option<String> {
-    let converter = HtmlConverter::new(html);
+    html_to_markdown_with_refs(html, &ImageRefMap::default())
+}
+
+/// Like [`html_to_markdown`] but resolves `cid:` / `src` image references via `image_refs`.
+pub fn html_to_markdown_with_refs(html: &str, image_refs: &ImageRefMap) -> Option<String> {
+    let converter = HtmlConverter::new(html, image_refs);
     let md = converter.convert();
     let trimmed = md.trim();
     if trimmed.is_empty() {
@@ -70,6 +78,17 @@ struct HtmlConverter<'a> {
     stack: Vec<ActiveTag>,
     out: String,
     pending_block_break: bool,
+    image_refs: &'a ImageRefMap,
+    table: TableState,
+}
+
+#[derive(Default)]
+struct TableState {
+    in_table: bool,
+    in_cell: bool,
+    row_cells: Vec<String>,
+    cell_buf: String,
+    last_emitted_row: Option<String>,
 }
 
 #[derive(Clone)]
@@ -82,13 +101,15 @@ enum ActiveTag {
 }
 
 impl<'a> HtmlConverter<'a> {
-    fn new(input: &'a str) -> Self {
+    fn new(input: &'a str, image_refs: &'a ImageRefMap) -> Self {
         Self {
             input,
             pos: 0,
             stack: Vec::new(),
             out: String::new(),
             pending_block_break: false,
+            image_refs,
+            table: TableState::default(),
         }
     }
 
@@ -160,8 +181,19 @@ impl<'a> HtmlConverter<'a> {
 
     fn open_tag(&mut self, tag: &str, attrs: &HashMap<String, String>) {
         match tag {
+            "table" => {
+                self.table.in_table = true;
+                self.table.last_emitted_row = None;
+            }
+            "tr" => {
+                self.flush_table_row();
+            }
+            "td" | "th" => {
+                self.table.in_cell = true;
+                self.table.cell_buf.clear();
+            }
             "p" | "div" | "section" | "article" | "header" | "footer" | "main" | "blockquote"
-            | "pre" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "li" | "tr" | "table" => {
+            | "pre" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "li" => {
                 self.ensure_block_break();
                 self.stack.push(ActiveTag::Block);
             }
@@ -187,8 +219,26 @@ impl<'a> HtmlConverter<'a> {
 
     fn close_tag(&mut self, tag: &str) {
         match tag {
+            "table" => {
+                self.flush_table_row();
+                self.table.in_table = false;
+                self.table.last_emitted_row = None;
+                self.pending_block_break = true;
+            }
+            "tr" => {
+                self.flush_table_row();
+                self.pending_block_break = true;
+            }
+            "td" | "th" => {
+                let cell = self.table.cell_buf.trim().to_owned();
+                if !cell.is_empty() {
+                    self.table.row_cells.push(cell);
+                }
+                self.table.cell_buf.clear();
+                self.table.in_cell = false;
+            }
             "p" | "div" | "section" | "article" | "header" | "footer" | "main" | "blockquote"
-            | "pre" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "li" | "tr" | "table" => {
+            | "pre" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "li" => {
                 if let Some(pos) = self
                     .stack
                     .iter()
@@ -227,6 +277,12 @@ impl<'a> HtmlConverter<'a> {
                     .filter(|a| !a.is_empty())
                     .map(String::as_str)
                     .unwrap_or("image");
+                if let Some(src) = attrs.get("src").filter(|s| !s.is_empty()) {
+                    if let Some(href) = self.image_refs.get(src) {
+                        self.emit_text(&format!("![{alt}]({href})"));
+                        return;
+                    }
+                }
                 self.emit_text(&format!("[{alt}]"));
             }
             _ => {}
@@ -265,8 +321,54 @@ impl<'a> HtmlConverter<'a> {
         }
     }
 
+    fn flush_table_row(&mut self) {
+        if self.table.row_cells.is_empty() {
+            return;
+        }
+        let cells: Vec<String> = self
+            .table
+            .row_cells
+            .iter()
+            .map(|c| c.trim())
+            .filter(|c| !c.is_empty())
+            .map(str::to_owned)
+            .collect();
+        self.table.row_cells.clear();
+        if cells.is_empty() {
+            return;
+        }
+
+        let line = format_table_row(&cells);
+        if self.table.last_emitted_row.as_deref() == Some(line.as_str()) {
+            return;
+        }
+        self.table.last_emitted_row = Some(line.clone());
+        self.ensure_block_break();
+        self.out.push_str(&line);
+        self.out.push('\n');
+        self.pending_block_break = true;
+    }
+
+    fn append_cell_text(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        if !self.table.cell_buf.is_empty()
+            && !self.table.cell_buf.ends_with(' ')
+            && !text.starts_with(|c: char| c.is_ascii_punctuation() && c != '(')
+        {
+            self.table.cell_buf.push(' ');
+        }
+        let formatted = apply_inline_formatting(text, &self.stack);
+        self.table.cell_buf.push_str(&formatted);
+    }
+
     fn emit_text(&mut self, text: &str) {
         if text.is_empty() {
+            return;
+        }
+        if self.table.in_cell {
+            self.append_cell_text(text);
             return;
         }
         if self.pending_block_break && !self.out.is_empty() && !self.out.ends_with("\n\n") {
@@ -478,6 +580,24 @@ impl<'a> HtmlConverter<'a> {
     }
 }
 
+fn format_table_row(cells: &[String]) -> String {
+    if cells.len() > 1 && cells.windows(2).all(|w| w[0] == w[1]) {
+        return cells[0].clone();
+    }
+    if cells.len() == 2 {
+        return format_key_value_row(&cells[0], &cells[1]);
+    }
+    cells.join(" | ")
+}
+
+fn format_key_value_row(label: &str, value: &str) -> String {
+    let label = label.trim().trim_end_matches(':');
+    if label.is_empty() {
+        return value.to_owned();
+    }
+    format!("**{label}**: {value}")
+}
+
 fn apply_inline_formatting(text: &str, stack: &[ActiveTag]) -> String {
     let mut result = text.to_owned();
     for tag in stack.iter().rev() {
@@ -653,5 +773,51 @@ mod tests {
         let md = html_to_markdown("<p>Bestellbestätigung für München</p>").unwrap();
         assert!(md.contains("Bestellbestätigung"));
         assert!(md.contains("München"));
+    }
+
+    #[test]
+    fn table_two_column_becomes_key_value() {
+        let md = html_to_markdown(
+            "<table><tr><td>Order</td><td>12345</td></tr></table>",
+        )
+        .unwrap();
+        assert!(md.contains("**Order**: 12345"));
+    }
+
+    #[test]
+    fn table_dedupes_identical_cells_in_row() {
+        let md = html_to_markdown(
+            "<table><tr><td>Total</td><td>Total</td></tr></table>",
+        )
+        .unwrap();
+        assert!(md.contains("Total"));
+        assert!(!md.contains("Total | Total"));
+    }
+
+    #[test]
+    fn table_skips_consecutive_duplicate_rows() {
+        let md = html_to_markdown(
+            "<table>\
+             <tr><td>A</td><td>1</td></tr>\
+             <tr><td>A</td><td>1</td></tr>\
+             <tr><td>B</td><td>2</td></tr>\
+             </table>",
+        )
+        .unwrap();
+        assert_eq!(md.matches("**A**: 1").count(), 1);
+        assert!(md.contains("**B**: 2"));
+    }
+
+    #[test]
+    fn img_uses_asset_ref_when_available() {
+        use crate::render_context::ImageRefMap;
+
+        let map = ImageRefMap::from_pairs(&[("logo@cid", "mail.assets/logo.png")]);
+        let md = html_to_markdown_with_refs(
+            r#"<img src="cid:logo@cid" alt="Logo">"#,
+            &map,
+        )
+        .unwrap();
+        assert!(md.contains("![Logo](mail.assets/logo.png)"));
     }
 }

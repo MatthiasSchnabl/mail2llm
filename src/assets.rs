@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::error::{Mail2llmError, Result};
 use crate::io_util::write_file;
+use crate::overwrite::{prepare_asset_directory, write_output_file, OverwriteMode};
 use crate::model::{Attachment, AttachmentPayload, MessageFormat, NormalizedMessage};
 use crate::paths::{self, MailOutputPaths};
 use crate::warnings::{ConversionWarning, WarningSeverity};
@@ -75,6 +76,7 @@ pub fn relative_output_path(output_dir: &Path, path: &Path) -> String {
 pub fn write_asset_payloads(
     paths: &MailOutputPaths,
     payloads: &[AttachmentPayload],
+    overwrite: OverwriteMode,
 ) -> Result<Vec<WrittenAsset>> {
     if payloads.is_empty() {
         return Ok(Vec::new());
@@ -82,7 +84,15 @@ pub fn write_asset_payloads(
 
     let assets_dir = paths.assets_dir();
     if assets_dir.exists() {
-        return Err(Mail2llmError::OutputExists { path: assets_dir });
+        match overwrite {
+            OverwriteMode::Skip => return Ok(Vec::new()),
+            OverwriteMode::Fail => {
+                return Err(Mail2llmError::OutputExists { path: assets_dir });
+            }
+            OverwriteMode::Replace => {
+                prepare_asset_directory(&assets_dir, overwrite)?;
+            }
+        }
     }
 
     fs::create_dir_all(&assets_dir).map_err(|source| Mail2llmError::CreateDir {
@@ -156,15 +166,15 @@ pub fn build_manifest(input: ManifestInput<'_>) -> MailManifest {
     }
 }
 
-/// Write `{mail}.manifest.json` when it does not already exist.
-pub fn write_manifest_file(paths: &MailOutputPaths, manifest: &MailManifest) -> Result<bool> {
+/// Write `{mail}.manifest.json` according to `overwrite`.
+pub fn write_manifest_file(
+    paths: &MailOutputPaths,
+    manifest: &MailManifest,
+    overwrite: OverwriteMode,
+) -> Result<bool> {
     let path = paths.manifest();
-    if path.exists() {
-        return Err(Mail2llmError::OutputExists { path });
-    }
     let json = serde_json::to_string_pretty(manifest)?;
-    write_file(&path, json.as_bytes())?;
-    Ok(true)
+    Ok(write_output_file(&path, json.as_bytes(), overwrite)?.was_written())
 }
 
 fn manifest_warning(warning: &ConversionWarning) -> ManifestWarning {
@@ -308,7 +318,9 @@ JVBERi0x
         let parsed = parse_eml_parsed(&mail_path).unwrap();
         let output = temp.path().join("out");
         let paths = MailOutputPaths::new(&output, temp.path(), &mail_path);
-        let assets = write_asset_payloads(&paths, &parsed.attachment_payloads).unwrap();
+        let assets =
+            write_asset_payloads(&paths, &parsed.attachment_payloads, OverwriteMode::Fail)
+                .unwrap();
         assert_eq!(assets.len(), 1);
         assert_eq!(assets[0].filename, "doc.pdf");
         assert!(assets[0].size > 0);
@@ -358,7 +370,11 @@ JVBERi0x
             assets: &[],
             extra_warnings: &[],
         });
-        assert!(write_manifest_file(&paths, &manifest).unwrap());
-        assert!(write_manifest_file(&paths, &manifest).is_err());
+        assert!(
+            write_manifest_file(&paths, &manifest, OverwriteMode::Fail).unwrap()
+        );
+        assert!(
+            write_manifest_file(&paths, &manifest, OverwriteMode::Fail).is_err()
+        );
     }
 }
