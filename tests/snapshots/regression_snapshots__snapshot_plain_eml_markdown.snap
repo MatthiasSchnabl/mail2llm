@@ -1,0 +1,19 @@
+---
+source: tests/regression_snapshots.rs
+expression: render_markdown_message(&message)
+---
+# Plain fixture
+
+## Metadata
+- Source: /home/matthias/Rust/mail2llm/tests/fixtures/plain.eml
+- Format: Eml
+- Message-ID: plain-fixture@example.com
+- From: alice@example.com
+- To: bob@example.com
+- Cc: —
+- Date: 2022-01-01T12:00:00Z
+
+## Body
+_Body was HTML. Basic HTML-to-Markdown conversion was applied._
+
+Hello from the plain fixture.

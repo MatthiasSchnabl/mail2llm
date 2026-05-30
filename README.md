@@ -16,6 +16,8 @@ P7: HTML renderer with `ammonia` sanitization (`--format html` or `both`). Mail 
 
 P8: Asset extraction (`--assets`) writes `{mail}.assets/`; `--manifest` writes `{mail}.manifest.json` with outputs, assets, and warnings.
 
+P9: Anonymized `.eml` fixtures under `tests/fixtures/` with `insta` snapshot tests for Markdown and HTML output.
+
 ## Build
 
 ```bash

@@ -1,0 +1,55 @@
+---
+source: tests/regression_snapshots.rs
+expression: render_html_message(&message)
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unsafe&#32;HTML&#32;fixture - mail2llm</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #1a1a1a; }
+header { border-bottom: 1px solid #ddd; margin-bottom: 1.5rem; padding-bottom: 0.5rem; }
+section { margin-bottom: 1.5rem; }
+section h2 { font-size: 1.1rem; margin-bottom: 0.5rem; }
+.metadata dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; }
+.metadata dt { font-weight: 600; }
+.metadata dd { margin: 0; }
+.body-content { border: 1px solid #eee; border-radius: 4px; padding: 1rem; background: #fafafa; }
+.body-note { color: #666; font-style: italic; margin-bottom: 0.75rem; }
+.plain-body { white-space: pre-wrap; font-family: inherit; margin: 0; }
+.warnings li { color: #8a4b00; }
+ul.plain-list { padding-left: 1.25rem; }
+</style>
+</head>
+<body>
+<header>
+<h1>Unsafe&#32;HTML&#32;fixture</h1>
+</header>
+<section class="metadata">
+<h2>Metadata</h2>
+<dl>
+<dt>Source</dt><dd>&#47;home&#47;matthias&#47;Rust&#47;mail2llm&#47;tests&#47;fixtures&#47;unsafe_html.eml</dd>
+<dt>Format</dt><dd>Eml</dd>
+<dt>Message-ID</dt><dd>unsafe-fixture@example.com</dd>
+<dt>From</dt><dd>alice@example.com</dd>
+<dt>To</dt><dd>—</dd>
+<dt>Cc</dt><dd>—</dd>
+<dt>Date</dt><dd>—</dd>
+</dl>
+</section>
+<section class="body">
+<h2>Body</h2>
+<div class="body-content">
+<p>Safe text</p><img>
+</div>
+</section>
+<section class="warnings">
+<h2>Warnings</h2>
+<ul class="plain-list">
+<li>[warning/unsafe_html_removed] unsafe&#32;or&#32;disallowed&#32;HTML&#32;was&#32;removed&#32;during&#32;sanitization</li>
+</ul>
+</section>
+</body>
+</html>

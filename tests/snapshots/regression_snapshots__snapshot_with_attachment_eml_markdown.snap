@@ -1,0 +1,22 @@
+---
+source: tests/regression_snapshots.rs
+expression: render_markdown_message(&message)
+---
+# Attachment fixture
+
+## Metadata
+- Source: /home/matthias/Rust/mail2llm/tests/fixtures/with_attachment.eml
+- Format: Eml
+- Message-ID: attach-fixture@example.com
+- From: alice@example.com
+- To: —
+- Cc: —
+- Date: —
+
+## Body
+_Body was HTML. Basic HTML-to-Markdown conversion was applied._
+
+Body with attachment
+
+## Attachments
+- doc.pdf (application/pdf, 6 bytes, inline: false)

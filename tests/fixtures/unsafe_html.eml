@@ -1,0 +1,6 @@
+From: alice@example.com
+Subject: Unsafe HTML fixture
+Message-ID: <unsafe-fixture@example.com>
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>Safe text</p><script>alert(1)</script><img src="https://evil.example/x.png" onerror="alert(2)"></body></html>
