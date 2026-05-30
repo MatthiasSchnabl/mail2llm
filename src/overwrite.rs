@@ -10,6 +10,7 @@ use crate::io_util::write_file;
 
 /// What to do when an output path already exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, ValueEnum)]
+#[value(rename_all = "lower")]
 pub enum OverwriteMode {
     /// Leave existing files unchanged (default).
     #[default]

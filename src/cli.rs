@@ -14,7 +14,7 @@ use crate::render_context::build_image_ref_map;
 use crate::render_html;
 use crate::render_md::{self, MarkdownRenderOptions};
 use crate::scanner::{self, MailFileKind, ScanOptions};
-use crate::warnings::WarningSeverity;
+use crate::ui::{RunSummaryView, Ui};
 
 /// Convert `.eml` and `.msg` mail files to Markdown and/or HTML.
 #[derive(Debug, Parser, Clone, PartialEq, Eq)]
@@ -51,33 +51,19 @@ pub struct Cli {
 
 /// Supported output formats for `--format`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[value(rename_all = "lower")]
 pub enum OutputFormat {
     Md,
     Html,
     Both,
 }
 
-#[derive(Debug, Default)]
-struct RunSummary {
-    parsed_eml: usize,
-    parsed_msg: usize,
-    rendered_md: usize,
-    rendered_html: usize,
-    written_manifests: usize,
-    written_asset_dirs: usize,
-    parse_failures: usize,
-    output_failures: usize,
-}
-
-impl RunSummary {
-    fn had_failures(&self) -> bool {
-        self.parse_failures > 0 || self.output_failures > 0
-    }
-}
-
 /// Validates CLI options, scans input, and converts each mail file.
 pub fn run(cli: Cli) -> Result<()> {
+    let ui = Ui::new();
+    ui.print_banner();
     validate(&cli)?;
+    ui.print_run_config(&cli);
 
     let scan_result = scanner::scan(
         &cli.input,
@@ -86,7 +72,7 @@ pub fn run(cli: Cli) -> Result<()> {
         },
     );
 
-    print_scan_summary(&scan_result);
+    ui.print_scan_summary(&scan_result);
 
     let write_md = matches!(cli.format, OutputFormat::Md | OutputFormat::Both);
     let write_html = matches!(cli.format, OutputFormat::Html | OutputFormat::Both);
@@ -98,23 +84,26 @@ pub fn run(cli: Cli) -> Result<()> {
         })?;
     }
 
-    let mut summary = RunSummary::default();
+    let mut summary = RunSummaryView::default();
 
-    for file in &scan_result.files {
+    for (index, file) in scan_result.files.iter().enumerate() {
+        if index == 0 {
+            ui.begin_convert_section();
+        }
         match ParsedMail::load(&file.path, file.kind) {
             Ok(parsed) => {
-                if process_mail(&cli, &parsed, write_md, write_html, &mut summary).is_err() {
+                if process_mail(&ui, &cli, &parsed, write_md, write_html, &mut summary).is_err() {
                     summary.output_failures += 1;
                 }
             }
             Err(err) => {
-                eprintln!("  failed to load {}: {err}", file.path.display());
+                ui.parse_failed(&file.path, err);
                 summary.parse_failures += 1;
             }
         }
     }
 
-    print_run_summary(&cli, write_md, write_html, &summary);
+    ui.print_run_summary(&cli, write_md, write_html, &summary);
 
     if summary.had_failures() {
         return Err(Mail2llmError::RunHadFailures {
@@ -127,11 +116,12 @@ pub fn run(cli: Cli) -> Result<()> {
 }
 
 fn process_mail(
+    ui: &Ui,
     cli: &Cli,
     parsed: &ParsedMail,
     write_md: bool,
     write_html: bool,
-    summary: &mut RunSummary,
+    summary: &mut RunSummaryView,
 ) -> Result<()> {
     match parsed.kind {
         MailFileKind::Eml => summary.parsed_eml += 1,
@@ -139,20 +129,15 @@ fn process_mail(
     }
 
     let message = &parsed.message;
-    println!(
-        "  parsed {}: subject={:?}, bodies={}, warnings={}",
-        parsed.source_path.display(),
+    ui.begin_mail(
+        &parsed.source_path,
+        parsed.kind,
         message.subject(),
         message.bodies.len(),
-        message.warnings.len()
+        message.warnings.len(),
     );
     for warning in &message.warnings {
-        eprintln!(
-            "    [{}] {}: {}",
-            severity_label(warning.severity),
-            warning.code.as_str(),
-            warning.message
-        );
+        ui.mail_warning(warning.severity, warning.code.as_str(), &warning.message);
     }
 
     let paths = MailOutputPaths::new(&cli.output, &cli.input, &parsed.source_path);
@@ -166,24 +151,21 @@ fn process_mail(
             Ok(assets) => {
                 if !assets.is_empty() {
                     summary.written_asset_dirs += 1;
-                    println!(
-                        "  wrote {} asset(s) to {}",
-                        assets.len(),
-                        paths.assets_dir().display()
+                    ui.wrote(
+                        &format!("assets ({})", assets.len()),
+                        &paths.assets_dir(),
                     );
                 } else if paths.assets_dir().exists() && cli.overwrite == OverwriteMode::Skip {
-                    eprintln!(
-                        "  skip assets {}: directory already exists",
-                        paths.assets_dir().display()
+                    ui.skipped(
+                        "assets",
+                        &paths.assets_dir(),
+                        "directory already exists",
                     );
                 }
                 assets
             }
             Err(err) => {
-                eprintln!(
-                    "  failed to write assets for {}: {err}",
-                    parsed.source_path.display()
-                );
+                ui.failed("assets", &parsed.source_path, &err);
                 return Err(err);
             }
         }
@@ -193,34 +175,33 @@ fn process_mail(
 
     let image_refs = build_image_ref_map(&paths.markdown(), &paths, &written_assets);
 
-    let md_written = if write_md {
+    let mut md_written = false;
+    let mut html_written = false;
+
+    if write_md {
         let md = render_md::render_message_with_options(
             message,
             &MarkdownRenderOptions {
                 image_refs: &image_refs,
             },
         );
-        write_rendered_file(&paths.markdown(), &md, cli.overwrite)?
-    } else {
-        false
-    };
-    if md_written {
-        summary.rendered_md += 1;
-        println!("  wrote {}", paths.markdown().display());
+        if write_rendered_file(ui, "markdown", &paths.markdown(), &md, cli.overwrite)? {
+            summary.rendered_md += 1;
+            md_written = true;
+        }
     }
 
-    let html_written = if write_html {
-        write_rendered_file(
+    if write_html
+        && write_rendered_file(
+            ui,
+            "html",
             &paths.html(),
             &render_html::render_message(message),
             cli.overwrite,
         )?
-    } else {
-        false
-    };
-    if html_written {
+    {
         summary.rendered_html += 1;
-        println!("  wrote {}", paths.html().display());
+        html_written = true;
     }
 
     if cli.manifest {
@@ -233,94 +214,46 @@ fn process_mail(
             assets: &written_assets,
             extra_warnings: &[],
         });
-        if let Err(err) = assets::write_manifest_file(&paths, &manifest, cli.overwrite) {
-            eprintln!(
-                "  failed to write manifest for {}: {err}",
-                parsed.source_path.display()
-            );
-            return Err(err);
+        match assets::write_manifest_file(&paths, &manifest, cli.overwrite) {
+            Ok(written) => {
+                if written {
+                    summary.written_manifests += 1;
+                    ui.wrote("manifest", &paths.manifest());
+                } else {
+                    ui.skipped("manifest", &paths.manifest(), "already exists");
+                }
+            }
+            Err(err) => {
+                ui.failed("manifest", &paths.manifest(), &err);
+                return Err(err);
+            }
         }
-        summary.written_manifests += 1;
-        println!("  wrote {}", paths.manifest().display());
     }
 
+    ui.mail_done();
     Ok(())
 }
 
-fn write_rendered_file(path: &Path, contents: &str, mode: OverwriteMode) -> Result<bool> {
+fn write_rendered_file(
+    ui: &Ui,
+    kind: &str,
+    path: &Path,
+    contents: &str,
+    mode: OverwriteMode,
+) -> Result<bool> {
     match write_output_file(path, contents.as_bytes(), mode)? {
         WriteOutcome::Skipped => {
-            eprintln!("  skip {}: file already exists", path.display());
+            ui.skipped(kind, path, "already exists");
             Ok(false)
         }
-        WriteOutcome::Created | WriteOutcome::Replaced => Ok(true),
-    }
-}
-
-fn print_scan_summary(scan_result: &scanner::ScanResult) {
-    let eml_count = scan_result
-        .files
-        .iter()
-        .filter(|f| f.kind == MailFileKind::Eml)
-        .count();
-    let msg_count = scan_result
-        .files
-        .iter()
-        .filter(|f| f.kind == MailFileKind::Msg)
-        .count();
-
-    println!(
-        "Found {} mail file(s) ({} .eml, {} .msg)",
-        scan_result.files.len(),
-        eml_count,
-        msg_count
-    );
-
-    if !scan_result.warnings.is_empty() {
-        eprintln!("{} scan warning(s):", scan_result.warnings.len());
-        for warning in &scan_result.warnings {
-            eprintln!("  {}: {}", warning.path.display(), warning.message);
+        WriteOutcome::Created => {
+            ui.wrote(kind, path);
+            Ok(true)
         }
-    }
-}
-
-fn print_run_summary(cli: &Cli, write_md: bool, write_html: bool, summary: &RunSummary) {
-    if summary.parsed_eml > 0 {
-        println!("Parsed {} .eml file(s)", summary.parsed_eml);
-    }
-    if summary.parsed_msg > 0 {
-        println!("Parsed {} .msg file(s)", summary.parsed_msg);
-    }
-    if write_md && summary.rendered_md > 0 {
-        println!(
-            "Wrote {} markdown file(s) to {}",
-            summary.rendered_md,
-            cli.output.display()
-        );
-    }
-    if write_html && summary.rendered_html > 0 {
-        println!(
-            "Wrote {} html file(s) to {}",
-            summary.rendered_html,
-            cli.output.display()
-        );
-    }
-    if summary.written_asset_dirs > 0 {
-        println!(
-            "Wrote assets for {} mail file(s)",
-            summary.written_asset_dirs
-        );
-    }
-    if summary.written_manifests > 0 {
-        println!("Wrote {} manifest file(s)", summary.written_manifests);
-    }
-}
-
-fn severity_label(severity: WarningSeverity) -> &'static str {
-    match severity {
-        WarningSeverity::Info => "info",
-        WarningSeverity::Warning => "warning",
-        WarningSeverity::Error => "error",
+        WriteOutcome::Replaced => {
+            ui.replaced(kind, path);
+            Ok(true)
+        }
     }
 }
 

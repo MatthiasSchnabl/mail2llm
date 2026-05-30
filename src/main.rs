@@ -1,10 +1,16 @@
 use clap::Parser;
+use console::style;
 use mail2llm::{Cli, Mail2llmError};
 
 fn main() {
     let cli = Cli::parse();
     if let Err(err) = mail2llm::cli::run(cli) {
-        eprintln!("Error: {err}");
+        let msg = format!("Error: {err}");
+        if console::Term::stdout().features().colors_supported() {
+            eprintln!("{}", style(msg).red().bold());
+        } else {
+            eprintln!("{msg}");
+        }
         let code = match &err {
             Mail2llmError::InputNotFound { .. } => 2,
             Mail2llmError::RunHadFailures { .. } => 1,

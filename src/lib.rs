@@ -17,6 +17,7 @@ pub mod render_html;
 pub mod render_md;
 pub mod sanitize;
 pub mod scanner;
+pub mod ui;
 pub mod warnings;
 
 pub use cli::{Cli, OutputFormat};
