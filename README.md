@@ -6,7 +6,9 @@ Rust CLI to convert `.eml` and `.msg` mail files to Markdown and HTML for LLM in
 
 P1–P4: CLI, scanner, `NormalizedMessage`, and `.eml` parser.
 
-P5: Markdown renderer (`NormalizedMessage` → `.md` for `.eml` with `--format md` or `both`).
+P5: Markdown renderer (`NormalizedMessage` → `.md` for `.eml` and `.msg` with `--format md` or `both`).
+
+P5b: HTML mail bodies are converted with a **limited** built-in HTML→Markdown pass (common tags only; no CSS). See `src/html_to_md.rs` for supported tags and limits.
 
 ## Build
 

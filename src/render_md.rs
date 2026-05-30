@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::html_to_md::html_to_markdown;
 use crate::model::{
     Attachment, BodyKind, InlineResource, Mailbox, MessageBody, MessageFormat, NormalizedMessage,
     StyledRun, TextStyle,
@@ -10,8 +11,10 @@ use crate::warnings::{ConversionWarning, WarningSeverity};
 
 const NO_SUBJECT: &str = "(no subject)";
 const MISSING_BODY: &str = "_No selected body available._";
-const HTML_NOT_CONVERTED: &str =
-    "_Body is HTML; full HTML-to-Markdown conversion is not implemented yet._";
+pub(crate) const HTML_CONVERTED_NOTE: &str =
+    "_Body was HTML. Basic HTML-to-Markdown conversion was applied._";
+pub(crate) const HTML_CONVERSION_FAILED: &str =
+    "_Body was HTML, but conversion failed. Raw HTML omitted._";
 
 /// Render a [`NormalizedMessage`] as Markdown.
 pub fn render_message(message: &NormalizedMessage) -> String {
@@ -89,12 +92,7 @@ fn render_body_section(out: &mut String, message: &NormalizedMessage) {
                 }
             }
             BodyKind::Html | BodyKind::GeneratedHtml => {
-                out.push_str(HTML_NOT_CONVERTED);
-                out.push_str("\n\n");
-                out.push_str(&body.content);
-                if !body.content.ends_with('\n') {
-                    out.push('\n');
-                }
+                render_html_body(out, &body.content);
             }
         },
     }
@@ -154,6 +152,23 @@ fn render_warnings_section(out: &mut String, warnings: &[ConversionWarning]) {
         out.push_str("] ");
         out.push_str(&warning.message);
         out.push('\n');
+    }
+}
+
+fn render_html_body(out: &mut String, html: &str) {
+    match html_to_markdown(html) {
+        Some(markdown) => {
+            out.push_str(HTML_CONVERTED_NOTE);
+            out.push_str("\n\n");
+            out.push_str(&markdown);
+            if !markdown.ends_with('\n') {
+                out.push('\n');
+            }
+        }
+        None => {
+            out.push_str(HTML_CONVERSION_FAILED);
+            out.push('\n');
+        }
     }
 }
 
@@ -352,15 +367,16 @@ mod tests {
     fn renders_plaintext_body() {
         let md = render_message(&sample_message());
         assert!(md.contains("## Body\nHello plain.\n"));
-        assert!(!md.contains(HTML_NOT_CONVERTED));
+        assert!(!md.contains(HTML_CONVERTED_NOTE));
+        assert!(!md.contains(HTML_CONVERSION_FAILED));
     }
 
     #[test]
-    fn marks_html_body_as_not_converted() {
+    fn html_body_paragraph_is_readable() {
         let mut msg = sample_message();
         msg.bodies = vec![MessageBody {
             kind: BodyKind::Html,
-            content: "<p>Hi</p>".into(),
+            content: "<p>Hello <strong>world</strong></p>".into(),
             origin: BodyOrigin::NativePart,
             priority: Some(1),
             is_preferred: true,
@@ -371,12 +387,94 @@ mod tests {
         });
 
         let md = render_message(&msg);
-        assert!(md.contains(HTML_NOT_CONVERTED));
-        assert!(md.contains("<p>Hi</p>"));
+        assert!(md.contains(HTML_CONVERTED_NOTE));
+        assert!(md.contains("Hello"));
+        assert!(md.contains("**world**"));
+        assert!(!md.contains("<p>"));
+        assert!(!md.contains("<strong>"));
     }
 
     #[test]
-    fn marks_generated_html_body_as_not_converted() {
+    fn html_body_em_and_i_italic() {
+        let mut msg = sample_message();
+        for tag in ["em", "i"] {
+            msg.bodies = vec![MessageBody {
+                kind: BodyKind::Html,
+                content: format!("<{tag}>italic</{tag}>"),
+                origin: BodyOrigin::NativePart,
+                priority: Some(1),
+                is_preferred: true,
+            }];
+            msg.selected_body = Some(SelectedBody {
+                kind: BodyKind::Html,
+                body_index: Some(0),
+            });
+            let md = render_message(&msg);
+            assert!(md.contains("*italic*"), "tag {tag}");
+            assert!(!md.contains(&format!("<{tag}>")));
+        }
+    }
+
+    #[test]
+    fn html_body_br_line_break() {
+        let mut msg = sample_message();
+        msg.bodies = vec![MessageBody {
+            kind: BodyKind::Html,
+            content: "a<br>b".into(),
+            origin: BodyOrigin::NativePart,
+            priority: Some(1),
+            is_preferred: true,
+        }];
+        msg.selected_body = Some(SelectedBody {
+            kind: BodyKind::Html,
+            body_index: Some(0),
+        });
+
+        let md = render_message(&msg);
+        assert!(md.contains("a\nb"));
+    }
+
+    #[test]
+    fn html_body_anchor_link() {
+        let mut msg = sample_message();
+        msg.bodies = vec![MessageBody {
+            kind: BodyKind::Html,
+            content: r#"<a href="https://example.org">Site</a>"#.into(),
+            origin: BodyOrigin::NativePart,
+            priority: Some(1),
+            is_preferred: true,
+        }];
+        msg.selected_body = Some(SelectedBody {
+            kind: BodyKind::Html,
+            body_index: Some(0),
+        });
+
+        let md = render_message(&msg);
+        assert!(md.contains("[Site](https://example.org)"));
+    }
+
+    #[test]
+    fn html_body_underline_not_lost() {
+        let mut msg = sample_message();
+        msg.bodies = vec![MessageBody {
+            kind: BodyKind::Html,
+            content: "<u>underlined</u>".into(),
+            origin: BodyOrigin::NativePart,
+            priority: Some(1),
+            is_preferred: true,
+        }];
+        msg.selected_body = Some(SelectedBody {
+            kind: BodyKind::Html,
+            body_index: Some(0),
+        });
+
+        let md = render_message(&msg);
+        assert!(md.contains("⟦style underline⟧"));
+        assert!(md.contains("underlined"));
+    }
+
+    #[test]
+    fn generated_html_body_converted_like_html() {
         let mut msg = sample_message();
         msg.bodies = vec![MessageBody {
             kind: BodyKind::GeneratedHtml,
@@ -391,8 +489,31 @@ mod tests {
         });
 
         let md = render_message(&msg);
-        assert!(md.contains(HTML_NOT_CONVERTED));
-        assert!(md.contains("<b>Gen</b>"));
+        assert!(md.contains(HTML_CONVERTED_NOTE));
+        assert!(md.contains("**Gen**"));
+        assert!(!md.contains("<b>"));
+    }
+
+    #[test]
+    fn html_conversion_failure_omits_raw_html() {
+        let mut msg = NormalizedMessage::new("/x.eml", MessageFormat::Eml);
+        msg.bodies = vec![MessageBody {
+            kind: BodyKind::Html,
+            content: "<p>   </p>".into(),
+            origin: BodyOrigin::NativePart,
+            priority: Some(1),
+            is_preferred: true,
+        }];
+        msg.selected_body = Some(SelectedBody {
+            kind: BodyKind::Html,
+            body_index: Some(0),
+        });
+
+        let md = render_message(&msg);
+        let body = md.split("## Body\n").nth(1).unwrap();
+        assert!(body.contains(HTML_CONVERSION_FAILED));
+        assert!(!body.contains("<p>"));
+        assert!(!body.contains("</p>"));
     }
 
     #[test]

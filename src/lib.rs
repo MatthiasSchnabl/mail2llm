@@ -2,6 +2,7 @@
 
 pub mod assets;
 pub mod cli;
+pub mod html_to_md;
 pub mod model;
 pub mod parser_eml;
 pub mod parser_msg;
