@@ -2,10 +2,13 @@
 
 use std::path::PathBuf;
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use clap::{Parser, ValueEnum};
 
+use std::fs;
+
 use crate::parser_eml;
+use crate::render_md;
 use crate::scanner::{self, MailFileKind, ScanOptions};
 use crate::warnings::WarningSeverity;
 
@@ -85,11 +88,29 @@ pub fn run(cli: Cli) -> Result<()> {
         }
     }
 
+    let write_md = matches!(cli.format, OutputFormat::Md | OutputFormat::Both);
+    if write_md {
+        fs::create_dir_all(&cli.output).with_context(|| {
+            format!(
+                "failed to create output directory: {}",
+                cli.output.display()
+            )
+        })?;
+    }
+
     let mut parsed_eml = 0usize;
+    let mut rendered_md = 0usize;
     for file in &scan_result.files {
-        if file.kind != MailFileKind::Eml {
+        if file.kind == MailFileKind::Msg {
+            if write_md {
+                eprintln!(
+                    "  skip {}: .msg parsing not implemented",
+                    file.path.display()
+                );
+            }
             continue;
         }
+
         match parser_eml::parse_eml(&file.path) {
             Ok(message) => {
                 parsed_eml += 1;
@@ -108,6 +129,22 @@ pub fn run(cli: Cli) -> Result<()> {
                         warning.message
                     );
                 }
+
+                if write_md {
+                    match write_markdown_file(&cli, &file.path, &message) {
+                        Ok(written) => {
+                            if written {
+                                rendered_md += 1;
+                            }
+                        }
+                        Err(err) => {
+                            eprintln!(
+                                "  failed to write markdown for {}: {err:#}",
+                                file.path.display()
+                            );
+                        }
+                    }
+                }
             }
             Err(err) => {
                 eprintln!("  failed to parse {}: {err:#}", file.path.display());
@@ -118,8 +155,44 @@ pub fn run(cli: Cli) -> Result<()> {
     if parsed_eml > 0 {
         println!("Parsed {parsed_eml} .eml file(s)");
     }
+    if write_md && rendered_md > 0 {
+        println!(
+            "Wrote {rendered_md} markdown file(s) to {}",
+            cli.output.display()
+        );
+    }
 
     Ok(())
+}
+
+fn write_markdown_file(
+    cli: &Cli,
+    source_eml: &std::path::Path,
+    message: &crate::NormalizedMessage,
+) -> Result<bool> {
+    let out_path = render_md::md_output_path(&cli.output, &cli.input, source_eml);
+    if out_path.exists() {
+        eprintln!(
+            "  skip markdown {}: file already exists",
+            out_path.display()
+        );
+        return Ok(false);
+    }
+
+    if let Some(parent) = out_path.parent() {
+        fs::create_dir_all(parent).with_context(|| {
+            format!(
+                "failed to create output parent directory: {}",
+                parent.display()
+            )
+        })?;
+    }
+
+    let markdown = render_md::render_message(message);
+    fs::write(&out_path, markdown)
+        .with_context(|| format!("failed to write markdown file: {}", out_path.display()))?;
+    println!("  wrote {}", out_path.display());
+    Ok(true)
 }
 
 fn severity_label(severity: WarningSeverity) -> &'static str {
