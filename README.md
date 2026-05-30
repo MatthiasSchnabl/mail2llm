@@ -14,6 +14,8 @@ P6: `.msg` parser via `msg_parser` → same `NormalizedMessage` pipeline as EML.
 
 P7: HTML renderer with `ammonia` sanitization (`--format html` or `both`). Mail HTML is stripped of scripts, event handlers, external images, and disallowed inline styles.
 
+P8: Asset extraction (`--assets`) writes `{mail}.assets/`; `--manifest` writes `{mail}.manifest.json` with outputs, assets, and warnings.
+
 ## Build
 
 ```bash

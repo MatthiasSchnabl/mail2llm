@@ -496,6 +496,8 @@ dependencies = [
  "clap",
  "mail-parser",
  "msg_parser",
+ "serde",
+ "serde_json",
  "tempfile",
  "walkdir",
 ]

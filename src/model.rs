@@ -92,6 +92,13 @@ pub struct SelectedBody {
     pub body_index: Option<usize>,
 }
 
+/// Attachment metadata with extracted bytes (P8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachmentPayload {
+    pub metadata: Attachment,
+    pub bytes: Vec<u8>,
+}
+
 /// Attachment metadata without extracted bytes (extraction in P8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attachment {

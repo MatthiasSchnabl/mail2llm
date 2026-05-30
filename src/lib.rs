@@ -14,8 +14,9 @@ pub mod warnings;
 
 pub use cli::{Cli, OutputFormat};
 pub use model::{
-    Attachment, BodyKind, BodyOrigin, HeaderField, InlineResource, Mailbox, MessageBody,
-    MessageFormat, MessageHeaders, NormalizedMessage, SelectedBody, StyledRun, TextStyle,
+    Attachment, AttachmentPayload, BodyKind, BodyOrigin, HeaderField, InlineResource, Mailbox,
+    MessageBody, MessageFormat, MessageHeaders, NormalizedMessage, SelectedBody, StyledRun,
+    TextStyle,
 };
 pub use parser_eml::parse_eml;
 pub use parser_msg::parse_msg;

@@ -7,6 +7,7 @@ use clap::{Parser, ValueEnum};
 
 use std::fs;
 
+use crate::assets;
 use crate::parser_eml;
 use crate::parser_msg;
 use crate::render_html;
@@ -105,6 +106,8 @@ pub fn run(cli: Cli) -> Result<()> {
     let mut parsed_msg = 0usize;
     let mut rendered_md = 0usize;
     let mut rendered_html = 0usize;
+    let mut written_manifests = 0usize;
+    let mut written_asset_dirs = 0usize;
     for file in &scan_result.files {
         let parse_result = match file.kind {
             MailFileKind::Eml => parser_eml::parse_eml(&file.path),
@@ -163,6 +166,87 @@ pub fn run(cli: Cli) -> Result<()> {
                         }
                     }
                 }
+
+                let md_path = if write_md {
+                    Some(render_md::md_output_path(
+                        &cli.output,
+                        &cli.input,
+                        &file.path,
+                    ))
+                } else {
+                    None
+                };
+                let html_path = if write_html {
+                    Some(render_html::html_output_path(
+                        &cli.output,
+                        &cli.input,
+                        &file.path,
+                    ))
+                } else {
+                    None
+                };
+
+                let written_assets = if cli.assets {
+                    match assets::write_assets(&cli.output, &cli.input, &file.path, file.kind) {
+                        Ok(assets) => {
+                            if !assets.is_empty() {
+                                written_asset_dirs += 1;
+                                println!(
+                                    "  wrote {} asset(s) to {}",
+                                    assets.len(),
+                                    assets::assets_dir_path(&cli.output, &cli.input, &file.path,)
+                                        .display()
+                                );
+                            }
+                            assets
+                        }
+                        Err(err) => {
+                            eprintln!(
+                                "  failed to write assets for {}: {err:#}",
+                                file.path.display()
+                            );
+                            Vec::new()
+                        }
+                    }
+                } else {
+                    Vec::new()
+                };
+
+                if cli.manifest {
+                    let manifest = assets::build_manifest(assets::ManifestInput {
+                        message: &message,
+                        output_dir: &cli.output,
+                        input_root: &cli.input,
+                        source_mail: &file.path,
+                        markdown_path: md_path.as_deref(),
+                        html_path: html_path.as_deref(),
+                        assets: &written_assets,
+                        extra_warnings: &[],
+                    });
+                    match assets::write_manifest_file(
+                        &cli.output,
+                        &cli.input,
+                        &file.path,
+                        &manifest,
+                    ) {
+                        Ok(written) => {
+                            if written {
+                                written_manifests += 1;
+                                println!(
+                                    "  wrote {}",
+                                    assets::manifest_path(&cli.output, &cli.input, &file.path,)
+                                        .display()
+                                );
+                            }
+                        }
+                        Err(err) => {
+                            eprintln!(
+                                "  failed to write manifest for {}: {err:#}",
+                                file.path.display()
+                            );
+                        }
+                    }
+                }
             }
             Err(err) => {
                 eprintln!("  failed to parse {}: {err:#}", file.path.display());
@@ -187,6 +271,12 @@ pub fn run(cli: Cli) -> Result<()> {
             "Wrote {rendered_html} html file(s) to {}",
             cli.output.display()
         );
+    }
+    if written_asset_dirs > 0 {
+        println!("Wrote assets for {written_asset_dirs} mail file(s)");
+    }
+    if written_manifests > 0 {
+        println!("Wrote {written_manifests} manifest file(s)");
     }
 
     Ok(())

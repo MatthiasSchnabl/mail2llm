@@ -6,8 +6,8 @@ use anyhow::{Context, Result};
 use msg_parser::{Attachment as MsgAttachment, Outlook, Person};
 
 use crate::model::{
-    Attachment, BodyKind, BodyOrigin, HeaderField, InlineResource, Mailbox, MessageBody,
-    MessageFormat, MessageHeaders, NormalizedMessage, SelectedBody,
+    Attachment, AttachmentPayload, BodyKind, BodyOrigin, HeaderField, InlineResource, Mailbox,
+    MessageBody, MessageFormat, MessageHeaders, NormalizedMessage, SelectedBody,
 };
 use crate::warnings::{ConversionWarning, WarningCode, WarningSeverity};
 
@@ -229,6 +229,29 @@ pub(crate) fn select_body(message: &mut NormalizedMessage) {
             body_index: Some(index),
         });
     }
+}
+
+/// Lists attachment payloads from a `.msg` file on disk.
+pub fn list_msg_attachment_payloads(path: impl AsRef<Path>) -> Result<Vec<AttachmentPayload>> {
+    let path = path.as_ref();
+    let bytes = std::fs::read(path)
+        .with_context(|| format!("failed to read msg file: {}", path.display()))?;
+    list_msg_attachment_payloads_from_bytes(&bytes)
+}
+
+/// Lists attachment payloads from parsed `.msg` bytes (used by tests).
+pub fn list_msg_attachment_payloads_from_bytes(bytes: &[u8]) -> Result<Vec<AttachmentPayload>> {
+    let outlook = Outlook::from_slice(bytes)
+        .map_err(|err| anyhow::anyhow!("failed to parse msg for attachment extraction: {err}"))?;
+    Ok(outlook
+        .attachments
+        .iter()
+        .filter(|attach| !attach.payload_bytes.is_empty())
+        .map(|attach| AttachmentPayload {
+            metadata: map_attachment(attach),
+            bytes: attach.payload_bytes.clone(),
+        })
+        .collect())
 }
 
 fn map_attachments(outlook: &Outlook, normalized: &mut NormalizedMessage) {

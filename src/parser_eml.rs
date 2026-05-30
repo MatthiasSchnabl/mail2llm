@@ -8,8 +8,8 @@ use mail_parser::{
 };
 
 use crate::model::{
-    Attachment, BodyKind, BodyOrigin, HeaderField, InlineResource, Mailbox, MessageBody,
-    MessageFormat, MessageHeaders, NormalizedMessage, SelectedBody,
+    Attachment, AttachmentPayload, BodyKind, BodyOrigin, HeaderField, InlineResource, Mailbox,
+    MessageBody, MessageFormat, MessageHeaders, NormalizedMessage, SelectedBody,
 };
 use crate::warnings::{ConversionWarning, WarningCode, WarningSeverity};
 
@@ -248,6 +248,38 @@ fn select_body(message: &mut NormalizedMessage) {
             kind,
             body_index: Some(index),
         });
+    }
+}
+
+/// Lists attachment payloads from an `.eml` file on disk.
+pub fn list_eml_attachment_payloads(path: impl AsRef<Path>) -> Result<Vec<AttachmentPayload>> {
+    let path = path.as_ref();
+    let bytes = std::fs::read(path)
+        .with_context(|| format!("failed to read eml file: {}", path.display()))?;
+    list_eml_attachment_payloads_from_bytes(&bytes)
+}
+
+/// Lists attachment payloads from parsed `.eml` bytes (used by tests).
+pub fn list_eml_attachment_payloads_from_bytes(bytes: &[u8]) -> Result<Vec<AttachmentPayload>> {
+    let message = MessageParser::default()
+        .parse(bytes)
+        .ok_or_else(|| anyhow::anyhow!("failed to parse eml for attachment extraction"))?;
+    Ok(message
+        .attachments()
+        .filter_map(|part| {
+            let payload = attachment_part_bytes(part)?;
+            Some(AttachmentPayload {
+                metadata: map_attachment_part(part),
+                bytes: payload,
+            })
+        })
+        .collect())
+}
+
+fn attachment_part_bytes(part: &mail_parser::MessagePart<'_>) -> Option<Vec<u8>> {
+    match &part.body {
+        PartType::Binary(bytes) | PartType::InlineBinary(bytes) => Some(bytes.to_vec()),
+        _ => None,
     }
 }
 
