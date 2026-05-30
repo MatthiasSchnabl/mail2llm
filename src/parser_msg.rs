@@ -1,0 +1,1 @@
+//! `.msg` parsing (P6).

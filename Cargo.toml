@@ -1,0 +1,18 @@
+[package]
+name = "mail2llm"
+version = "0.1.0"
+edition = "2021"
+description = "Convert .eml and .msg mail files to Markdown and HTML"
+license = "MIT OR Apache-2.0"
+
+[lib]
+name = "mail2llm"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mail2llm"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
