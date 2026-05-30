@@ -2,38 +2,55 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
 use msg_parser::{Attachment as MsgAttachment, Outlook, Person};
 
+use crate::error::{Mail2llmError, Result};
+use crate::limits::MAX_ATTACHMENT_BYTES;
 use crate::model::{
     Attachment, AttachmentPayload, BodyKind, BodyOrigin, HeaderField, InlineResource, Mailbox,
     MessageBody, MessageFormat, MessageHeaders, NormalizedMessage, SelectedBody,
 };
 use crate::warnings::{ConversionWarning, WarningCode, WarningSeverity};
 
+/// Result of a single-pass `.msg` parse (message + extractable attachment bytes).
+#[derive(Debug, Clone)]
+pub struct ParsedMsgParts {
+    pub message: NormalizedMessage,
+    pub attachment_payloads: Vec<AttachmentPayload>,
+}
+
 /// Parse a `.msg` file from disk into a [`NormalizedMessage`].
 pub fn parse_msg(path: impl AsRef<Path>) -> Result<NormalizedMessage> {
+    Ok(parse_msg_parsed(path)?.message)
+}
+
+/// Parse a `.msg` file in one pass (message + attachment payloads).
+pub fn parse_msg_parsed(path: impl AsRef<Path>) -> Result<ParsedMsgParts> {
     let path = path.as_ref();
-    let bytes = std::fs::read(path)
-        .with_context(|| format!("failed to read msg file: {}", path.display()))?;
+    let bytes = crate::io_util::read_file(path)?;
     parse_msg_bytes(path, &bytes)
 }
 
-/// Parse `.msg` bytes (used by tests and [`parse_msg`]).
-pub fn parse_msg_bytes(path: impl AsRef<Path>, bytes: &[u8]) -> Result<NormalizedMessage> {
+/// Parse `.msg` bytes (used by tests and [`parse_msg_parsed`]).
+pub fn parse_msg_bytes(path: impl AsRef<Path>, bytes: &[u8]) -> Result<ParsedMsgParts> {
     let path = path.as_ref();
-    let outlook = Outlook::from_slice(bytes)
-        .map_err(|err| anyhow::anyhow!("failed to parse msg: {}: {err}", path.display()))?;
+    let outlook = Outlook::from_slice(bytes).map_err(|err| Mail2llmError::ParseMsg {
+        path: path.to_path_buf(),
+        detail: err.to_string(),
+    })?;
     Ok(map_outlook(path, &outlook))
 }
 
-fn map_outlook(path: &Path, outlook: &Outlook) -> NormalizedMessage {
+fn map_outlook(path: &Path, outlook: &Outlook) -> ParsedMsgParts {
     let mut normalized = NormalizedMessage::new(path, MessageFormat::Msg);
     normalized.headers = map_headers(outlook);
     normalized.bodies = collect_bodies(outlook, &mut normalized.warnings);
     select_body(&mut normalized);
-    map_attachments(outlook, &mut normalized);
-    normalized
+    let attachment_payloads = map_attachments(outlook, &mut normalized);
+    ParsedMsgParts {
+        message: normalized,
+        attachment_payloads,
+    }
 }
 
 fn map_headers(outlook: &Outlook) -> MessageHeaders {
@@ -231,44 +248,61 @@ pub(crate) fn select_body(message: &mut NormalizedMessage) {
     }
 }
 
-/// Lists attachment payloads from a `.msg` file on disk.
+/// Lists attachment payloads from a `.msg` file on disk (re-parses; prefer [`parse_msg_parsed`]).
 pub fn list_msg_attachment_payloads(path: impl AsRef<Path>) -> Result<Vec<AttachmentPayload>> {
-    let path = path.as_ref();
-    let bytes = std::fs::read(path)
-        .with_context(|| format!("failed to read msg file: {}", path.display()))?;
-    list_msg_attachment_payloads_from_bytes(&bytes)
+    Ok(parse_msg_parsed(path)?.attachment_payloads)
 }
 
 /// Lists attachment payloads from parsed `.msg` bytes (used by tests).
 pub fn list_msg_attachment_payloads_from_bytes(bytes: &[u8]) -> Result<Vec<AttachmentPayload>> {
-    let outlook = Outlook::from_slice(bytes)
-        .map_err(|err| anyhow::anyhow!("failed to parse msg for attachment extraction: {err}"))?;
-    Ok(outlook
-        .attachments
-        .iter()
-        .filter(|attach| !attach.payload_bytes.is_empty())
-        .map(|attach| AttachmentPayload {
-            metadata: map_attachment(attach),
-            bytes: attach.payload_bytes.clone(),
-        })
-        .collect())
+    Ok(parse_msg_bytes(Path::new("<bytes>"), bytes)?.attachment_payloads)
 }
 
-fn map_attachments(outlook: &Outlook, normalized: &mut NormalizedMessage) {
+fn map_attachments(
+    outlook: &Outlook,
+    normalized: &mut NormalizedMessage,
+) -> Vec<AttachmentPayload> {
+    let mut payloads = Vec::new();
+
     for attach in &outlook.attachments {
         let attachment = map_attachment(attach);
         if attachment.is_inline {
-            if let Some(content_id) = attachment.content_id.clone() {
+            if let Some(content_id) = attachment.content_id.as_deref() {
                 normalized.inline_resources.push(InlineResource {
-                    content_id,
+                    content_id: normalize_content_id(content_id),
                     content_type: attachment.mime_type.clone(),
                     filename: attachment.filename.clone(),
                     size: attachment.size,
                 });
             }
         }
+
+        if !attach.payload_bytes.is_empty() {
+            let size = attach.payload_bytes.len() as u64;
+            if size > MAX_ATTACHMENT_BYTES {
+                push_unique_warning(
+                    &mut normalized.warnings,
+                    ConversionWarning::new(
+                        WarningCode::AttachmentSkipped,
+                        format!(
+                            "attachment {:?} skipped: {size} bytes exceeds limit",
+                            attachment.filename
+                        ),
+                        WarningSeverity::Warning,
+                    ),
+                );
+            } else {
+                payloads.push(AttachmentPayload {
+                    metadata: attachment.clone(),
+                    bytes: attach.payload_bytes.clone(),
+                });
+            }
+        }
+
         normalized.attachments.push(attachment);
     }
+
+    payloads
 }
 
 /// Maps `msg_parser` attachment metadata without retaining payload bytes.
@@ -371,7 +405,7 @@ mod tests {
     #[test]
     fn unreadable_file_returns_error() {
         let err = parse_msg("/nonexistent/mail2llm-missing.msg").unwrap_err();
-        assert!(err.to_string().contains("failed to read msg file"));
+        assert!(err.to_string().contains("failed to read"));
     }
 
     #[test]
@@ -381,13 +415,13 @@ mod tests {
             .unwrap();
 
         let err = parse_msg(file.path()).unwrap_err();
-        assert!(err.to_string().contains("failed to parse msg"));
+        assert!(err.to_string().contains("failed to parse .msg"));
     }
 
     #[test]
     fn empty_bytes_fail_to_parse() {
         let err = parse_msg_bytes("/tmp/empty.msg", b"").unwrap_err();
-        assert!(err.to_string().contains("failed to parse msg"));
+        assert!(err.to_string().contains("failed to parse .msg"));
     }
 
     #[test]

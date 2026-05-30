@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use ammonia::{Builder, UrlRelative};
 
@@ -18,7 +18,9 @@ pub struct SanitizeResult {
 /// Sanitizes an untrusted HTML mail body fragment for safe embedding in output HTML.
 pub fn sanitize_mail_html(html: &str) -> SanitizeResult {
     let removed = Arc::new(AtomicBool::new(false));
-    let sanitized = mail_sanitizer(Arc::clone(&removed)).clean(html).to_string();
+    let sanitized = configured_builder(Arc::clone(&removed))
+        .clean(html)
+        .to_string();
     let had_unsafe = removed.load(Ordering::Relaxed) || input_had_blocked_patterns(html);
     SanitizeResult {
         html: sanitized,
@@ -26,44 +28,54 @@ pub fn sanitize_mail_html(html: &str) -> SanitizeResult {
     }
 }
 
-fn mail_sanitizer(removed: Arc<AtomicBool>) -> Builder<'static> {
-    let mut style_props = HashSet::new();
-    for prop in [
-        "color",
-        "font-weight",
-        "font-style",
-        "text-decoration",
-        "text-align",
-    ] {
-        style_props.insert(prop);
-    }
-
-    let mut url_schemes = HashSet::new();
-    for scheme in ["http", "https", "mailto", "cid"] {
-        url_schemes.insert(scheme);
-    }
-
-    let mut clean_content = HashSet::new();
-    for tag in [
-        "script", "style", "iframe", "object", "embed", "form", "input",
-    ] {
-        clean_content.insert(tag);
-    }
-
-    let mut generic_attrs = HashSet::new();
-    generic_attrs.insert("style");
-
+fn configured_builder(removed: Arc<AtomicBool>) -> Builder<'static> {
     let mut builder = Builder::default();
     builder
         .url_relative(UrlRelative::PassThrough)
-        .url_schemes(url_schemes)
-        .generic_attributes(generic_attrs)
-        .filter_style_properties(style_props)
-        .clean_content_tags(clean_content)
+        .url_schemes(url_schemes().clone())
+        .generic_attributes(generic_attributes().clone())
+        .filter_style_properties(style_properties().clone())
+        .clean_content_tags(clean_content_tags().clone())
         .attribute_filter(move |element, attribute, value| {
             filter_attribute(element, attribute, value, removed.as_ref())
         });
     builder
+}
+
+fn style_properties() -> &'static HashSet<&'static str> {
+    static PROPS: OnceLock<HashSet<&'static str>> = OnceLock::new();
+    PROPS.get_or_init(|| {
+        [
+            "color",
+            "font-weight",
+            "font-style",
+            "text-decoration",
+            "text-align",
+        ]
+        .into_iter()
+        .collect()
+    })
+}
+
+fn url_schemes() -> &'static HashSet<&'static str> {
+    static SCHEMES: OnceLock<HashSet<&'static str>> = OnceLock::new();
+    SCHEMES.get_or_init(|| ["http", "https", "mailto", "cid"].into_iter().collect())
+}
+
+fn clean_content_tags() -> &'static HashSet<&'static str> {
+    static TAGS: OnceLock<HashSet<&'static str>> = OnceLock::new();
+    TAGS.get_or_init(|| {
+        [
+            "script", "style", "iframe", "object", "embed", "form", "input",
+        ]
+        .into_iter()
+        .collect()
+    })
+}
+
+fn generic_attributes() -> &'static HashSet<&'static str> {
+    static ATTRS: OnceLock<HashSet<&'static str>> = OnceLock::new();
+    ATTRS.get_or_init(|| ["style"].into_iter().collect())
 }
 
 fn filter_attribute<'a>(
@@ -72,13 +84,12 @@ fn filter_attribute<'a>(
     value: &'a str,
     removed: &AtomicBool,
 ) -> Option<Cow<'a, str>> {
-    let attr = attribute.to_ascii_lowercase();
-    if attr.starts_with("on") {
+    if attribute.len() >= 2 && attribute[..2].eq_ignore_ascii_case("on") {
         removed.store(true, Ordering::Relaxed);
         return None;
     }
 
-    match (element, attr.as_str()) {
+    match (element, attribute) {
         ("img", "src") => filter_img_src(value, removed),
         ("a", "href") => filter_href(value, removed),
         _ => Some(Cow::Borrowed(value)),
@@ -87,15 +98,13 @@ fn filter_attribute<'a>(
 
 fn filter_img_src<'a>(value: &'a str, removed: &AtomicBool) -> Option<Cow<'a, str>> {
     let trimmed = value.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("cid:") {
+    if starts_with_ci(trimmed, "cid:") {
         return Some(Cow::Borrowed(trimmed));
     }
-    if lower.starts_with("data:") {
-        removed.store(true, Ordering::Relaxed);
-        return None;
-    }
-    if lower.starts_with("http://") || lower.starts_with("https://") {
+    if starts_with_ci(trimmed, "data:")
+        || starts_with_ci(trimmed, "http://")
+        || starts_with_ci(trimmed, "https://")
+    {
         removed.store(true, Ordering::Relaxed);
         return None;
     }
@@ -105,25 +114,47 @@ fn filter_img_src<'a>(value: &'a str, removed: &AtomicBool) -> Option<Cow<'a, st
 
 fn filter_href<'a>(value: &'a str, removed: &AtomicBool) -> Option<Cow<'a, str>> {
     let trimmed = value.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("javascript:") || lower.starts_with("data:") {
+    if starts_with_ci(trimmed, "javascript:") || starts_with_ci(trimmed, "data:") {
         removed.store(true, Ordering::Relaxed);
         return None;
     }
     Some(Cow::Borrowed(trimmed))
 }
 
+fn starts_with_ci(haystack: &str, prefix: &str) -> bool {
+    haystack
+        .as_bytes()
+        .get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+}
+
 fn input_had_blocked_patterns(html: &str) -> bool {
-    let lower = html.to_ascii_lowercase();
-    lower.contains("<script")
-        || lower.contains("<iframe")
-        || lower.contains("<object")
-        || lower.contains("<embed")
-        || lower.contains("<form")
-        || lower.contains("javascript:")
-        || lower.contains("onerror=")
-        || lower.contains("onclick=")
-        || lower.contains("onload=")
+    const NEEDLES: &[&str] = &[
+        "<script",
+        "<iframe",
+        "<object",
+        "<embed",
+        "<form",
+        "javascript:",
+        "onerror=",
+        "onclick=",
+        "onload=",
+    ];
+    NEEDLES.iter().any(|needle| contains_ci(html, needle))
+}
+
+fn contains_ci(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    let needle_bytes = needle.as_bytes();
+    let haystack_bytes = haystack.as_bytes();
+    if haystack_bytes.len() < needle_bytes.len() {
+        return false;
+    }
+    haystack_bytes
+        .windows(needle_bytes.len())
+        .any(|window| window.eq_ignore_ascii_case(needle_bytes))
 }
 
 #[cfg(test)]

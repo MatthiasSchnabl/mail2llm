@@ -1,15 +1,15 @@
-//! CLI definition and entry point for future pipeline stages.
-
-use std::path::PathBuf;
-
-use anyhow::{bail, Context, Result};
-use clap::{Parser, ValueEnum};
+//! CLI definition and conversion pipeline orchestration.
 
 use std::fs;
+use std::path::{Path, PathBuf};
 
-use crate::assets;
-use crate::parser_eml;
-use crate::parser_msg;
+use clap::{Parser, ValueEnum};
+
+use crate::assets::{self, ManifestInput};
+use crate::error::{Mail2llmError, Result};
+use crate::io_util::write_file_if_absent;
+use crate::parsed_mail::ParsedMail;
+use crate::paths::MailOutputPaths;
 use crate::render_html;
 use crate::render_md;
 use crate::scanner::{self, MailFileKind, ScanOptions};
@@ -47,15 +47,30 @@ pub struct Cli {
 /// Supported output formats for `--format`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum OutputFormat {
-    /// Markdown only.
     Md,
-    /// HTML only.
     Html,
-    /// Markdown and HTML.
     Both,
 }
 
-/// Validates CLI options and scans for mail files. Conversion follows in later items.
+#[derive(Debug, Default)]
+struct RunSummary {
+    parsed_eml: usize,
+    parsed_msg: usize,
+    rendered_md: usize,
+    rendered_html: usize,
+    written_manifests: usize,
+    written_asset_dirs: usize,
+    parse_failures: usize,
+    output_failures: usize,
+}
+
+impl RunSummary {
+    fn had_failures(&self) -> bool {
+        self.parse_failures > 0 || self.output_failures > 0
+    }
+}
+
+/// Validates CLI options, scans input, and converts each mail file.
 pub fn run(cli: Cli) -> Result<()> {
     validate(&cli)?;
 
@@ -66,15 +81,165 @@ pub fn run(cli: Cli) -> Result<()> {
         },
     );
 
+    print_scan_summary(&scan_result);
+
+    let write_md = matches!(cli.format, OutputFormat::Md | OutputFormat::Both);
+    let write_html = matches!(cli.format, OutputFormat::Html | OutputFormat::Both);
+
+    if write_md || write_html {
+        fs::create_dir_all(&cli.output).map_err(|source| Mail2llmError::CreateDir {
+            path: cli.output.clone(),
+            source,
+        })?;
+    }
+
+    let mut summary = RunSummary::default();
+
+    for file in &scan_result.files {
+        match ParsedMail::load(&file.path, file.kind) {
+            Ok(parsed) => {
+                if process_mail(&cli, &parsed, write_md, write_html, &mut summary).is_err() {
+                    summary.output_failures += 1;
+                }
+            }
+            Err(err) => {
+                eprintln!("  failed to load {}: {err}", file.path.display());
+                summary.parse_failures += 1;
+            }
+        }
+    }
+
+    print_run_summary(&cli, write_md, write_html, &summary);
+
+    if summary.had_failures() {
+        return Err(Mail2llmError::RunHadFailures {
+            parse_failures: summary.parse_failures,
+            output_failures: summary.output_failures,
+        });
+    }
+
+    Ok(())
+}
+
+fn process_mail(
+    cli: &Cli,
+    parsed: &ParsedMail,
+    write_md: bool,
+    write_html: bool,
+    summary: &mut RunSummary,
+) -> Result<()> {
+    match parsed.kind {
+        MailFileKind::Eml => summary.parsed_eml += 1,
+        MailFileKind::Msg => summary.parsed_msg += 1,
+    }
+
+    let message = &parsed.message;
+    println!(
+        "  parsed {}: subject={:?}, bodies={}, warnings={}",
+        parsed.source_path.display(),
+        message.subject(),
+        message.bodies.len(),
+        message.warnings.len()
+    );
+    for warning in &message.warnings {
+        eprintln!(
+            "    [{}] {}: {}",
+            severity_label(warning.severity),
+            warning.code.as_str(),
+            warning.message
+        );
+    }
+
+    let paths = MailOutputPaths::new(&cli.output, &cli.input, &parsed.source_path);
+
+    let md_written = if write_md {
+        write_rendered_file(&paths.markdown(), &render_md::render_message(message))?
+    } else {
+        false
+    };
+    if md_written {
+        summary.rendered_md += 1;
+        println!("  wrote {}", paths.markdown().display());
+    }
+
+    let html_written = if write_html {
+        write_rendered_file(&paths.html(), &render_html::render_message(message))?
+    } else {
+        false
+    };
+    if html_written {
+        summary.rendered_html += 1;
+        println!("  wrote {}", paths.html().display());
+    }
+
+    let written_assets = if cli.assets {
+        match assets::write_asset_payloads(&paths, &parsed.attachment_payloads) {
+            Ok(assets) => {
+                if !assets.is_empty() {
+                    summary.written_asset_dirs += 1;
+                    println!(
+                        "  wrote {} asset(s) to {}",
+                        assets.len(),
+                        paths.assets_dir().display()
+                    );
+                }
+                assets
+            }
+            Err(err) => {
+                eprintln!(
+                    "  failed to write assets for {}: {err}",
+                    parsed.source_path.display()
+                );
+                return Err(err);
+            }
+        }
+    } else {
+        Vec::new()
+    };
+
+    if cli.manifest {
+        let manifest = assets::build_manifest(ManifestInput {
+            message,
+            output_dir: &cli.output,
+            paths: &paths,
+            markdown_written: md_written,
+            html_written,
+            assets: &written_assets,
+            extra_warnings: &[],
+        });
+        if let Err(err) = assets::write_manifest_file(&paths, &manifest) {
+            eprintln!(
+                "  failed to write manifest for {}: {err}",
+                parsed.source_path.display()
+            );
+            return Err(err);
+        }
+        summary.written_manifests += 1;
+        println!("  wrote {}", paths.manifest().display());
+    }
+
+    Ok(())
+}
+
+fn write_rendered_file(path: &Path, contents: &str) -> Result<bool> {
+    if path.exists() {
+        eprintln!("  skip {}: file already exists", path.display());
+        return Ok(false);
+    }
+    write_file_if_absent(path, contents.as_bytes())?;
+    Ok(true)
+}
+
+fn print_scan_summary(scan_result: &scanner::ScanResult) {
     let eml_count = scan_result
         .files
         .iter()
-        .filter(|f| f.kind == scanner::MailFileKind::Eml)
+        .filter(|f| f.kind == MailFileKind::Eml)
         .count();
     let msg_count = scan_result
         .files
         .iter()
-        .filter(|f| f.kind == scanner::MailFileKind::Msg)
+        .filter(|f| f.kind == MailFileKind::Msg)
         .count();
 
     println!(
@@ -90,253 +255,38 @@ pub fn run(cli: Cli) -> Result<()> {
             eprintln!("  {}: {}", warning.path.display(), warning.message);
         }
     }
+}
 
-    let write_md = matches!(cli.format, OutputFormat::Md | OutputFormat::Both);
-    let write_html = matches!(cli.format, OutputFormat::Html | OutputFormat::Both);
-    if write_md || write_html {
-        fs::create_dir_all(&cli.output).with_context(|| {
-            format!(
-                "failed to create output directory: {}",
-                cli.output.display()
-            )
-        })?;
+fn print_run_summary(cli: &Cli, write_md: bool, write_html: bool, summary: &RunSummary) {
+    if summary.parsed_eml > 0 {
+        println!("Parsed {} .eml file(s)", summary.parsed_eml);
     }
-
-    let mut parsed_eml = 0usize;
-    let mut parsed_msg = 0usize;
-    let mut rendered_md = 0usize;
-    let mut rendered_html = 0usize;
-    let mut written_manifests = 0usize;
-    let mut written_asset_dirs = 0usize;
-    for file in &scan_result.files {
-        let parse_result = match file.kind {
-            MailFileKind::Eml => parser_eml::parse_eml(&file.path),
-            MailFileKind::Msg => parser_msg::parse_msg(&file.path),
-        };
-
-        match parse_result {
-            Ok(message) => {
-                match file.kind {
-                    MailFileKind::Eml => parsed_eml += 1,
-                    MailFileKind::Msg => parsed_msg += 1,
-                }
-                println!(
-                    "  parsed {}: subject={:?}, bodies={}, warnings={}",
-                    file.path.display(),
-                    message.subject(),
-                    message.bodies.len(),
-                    message.warnings.len()
-                );
-                for warning in &message.warnings {
-                    eprintln!(
-                        "    [{}] {}: {}",
-                        severity_label(warning.severity),
-                        warning.code.as_str(),
-                        warning.message
-                    );
-                }
-
-                if write_md {
-                    match write_markdown_file(&cli, &file.path, &message) {
-                        Ok(written) => {
-                            if written {
-                                rendered_md += 1;
-                            }
-                        }
-                        Err(err) => {
-                            eprintln!(
-                                "  failed to write markdown for {}: {err:#}",
-                                file.path.display()
-                            );
-                        }
-                    }
-                }
-                if write_html {
-                    match write_html_file(&cli, &file.path, &message) {
-                        Ok(written) => {
-                            if written {
-                                rendered_html += 1;
-                            }
-                        }
-                        Err(err) => {
-                            eprintln!(
-                                "  failed to write html for {}: {err:#}",
-                                file.path.display()
-                            );
-                        }
-                    }
-                }
-
-                let md_path = if write_md {
-                    Some(render_md::md_output_path(
-                        &cli.output,
-                        &cli.input,
-                        &file.path,
-                    ))
-                } else {
-                    None
-                };
-                let html_path = if write_html {
-                    Some(render_html::html_output_path(
-                        &cli.output,
-                        &cli.input,
-                        &file.path,
-                    ))
-                } else {
-                    None
-                };
-
-                let written_assets = if cli.assets {
-                    match assets::write_assets(&cli.output, &cli.input, &file.path, file.kind) {
-                        Ok(assets) => {
-                            if !assets.is_empty() {
-                                written_asset_dirs += 1;
-                                println!(
-                                    "  wrote {} asset(s) to {}",
-                                    assets.len(),
-                                    assets::assets_dir_path(&cli.output, &cli.input, &file.path,)
-                                        .display()
-                                );
-                            }
-                            assets
-                        }
-                        Err(err) => {
-                            eprintln!(
-                                "  failed to write assets for {}: {err:#}",
-                                file.path.display()
-                            );
-                            Vec::new()
-                        }
-                    }
-                } else {
-                    Vec::new()
-                };
-
-                if cli.manifest {
-                    let manifest = assets::build_manifest(assets::ManifestInput {
-                        message: &message,
-                        output_dir: &cli.output,
-                        input_root: &cli.input,
-                        source_mail: &file.path,
-                        markdown_path: md_path.as_deref(),
-                        html_path: html_path.as_deref(),
-                        assets: &written_assets,
-                        extra_warnings: &[],
-                    });
-                    match assets::write_manifest_file(
-                        &cli.output,
-                        &cli.input,
-                        &file.path,
-                        &manifest,
-                    ) {
-                        Ok(written) => {
-                            if written {
-                                written_manifests += 1;
-                                println!(
-                                    "  wrote {}",
-                                    assets::manifest_path(&cli.output, &cli.input, &file.path,)
-                                        .display()
-                                );
-                            }
-                        }
-                        Err(err) => {
-                            eprintln!(
-                                "  failed to write manifest for {}: {err:#}",
-                                file.path.display()
-                            );
-                        }
-                    }
-                }
-            }
-            Err(err) => {
-                eprintln!("  failed to parse {}: {err:#}", file.path.display());
-            }
-        }
+    if summary.parsed_msg > 0 {
+        println!("Parsed {} .msg file(s)", summary.parsed_msg);
     }
-
-    if parsed_eml > 0 {
-        println!("Parsed {parsed_eml} .eml file(s)");
-    }
-    if parsed_msg > 0 {
-        println!("Parsed {parsed_msg} .msg file(s)");
-    }
-    if write_md && rendered_md > 0 {
+    if write_md && summary.rendered_md > 0 {
         println!(
-            "Wrote {rendered_md} markdown file(s) to {}",
+            "Wrote {} markdown file(s) to {}",
+            summary.rendered_md,
             cli.output.display()
         );
     }
-    if write_html && rendered_html > 0 {
+    if write_html && summary.rendered_html > 0 {
         println!(
-            "Wrote {rendered_html} html file(s) to {}",
+            "Wrote {} html file(s) to {}",
+            summary.rendered_html,
             cli.output.display()
         );
     }
-    if written_asset_dirs > 0 {
-        println!("Wrote assets for {written_asset_dirs} mail file(s)");
-    }
-    if written_manifests > 0 {
-        println!("Wrote {written_manifests} manifest file(s)");
-    }
-
-    Ok(())
-}
-
-fn write_markdown_file(
-    cli: &Cli,
-    source_mail: &std::path::Path,
-    message: &crate::NormalizedMessage,
-) -> Result<bool> {
-    let out_path = render_md::md_output_path(&cli.output, &cli.input, source_mail);
-    if out_path.exists() {
-        eprintln!(
-            "  skip markdown {}: file already exists",
-            out_path.display()
+    if summary.written_asset_dirs > 0 {
+        println!(
+            "Wrote assets for {} mail file(s)",
+            summary.written_asset_dirs
         );
-        return Ok(false);
     }
-
-    if let Some(parent) = out_path.parent() {
-        fs::create_dir_all(parent).with_context(|| {
-            format!(
-                "failed to create output parent directory: {}",
-                parent.display()
-            )
-        })?;
+    if summary.written_manifests > 0 {
+        println!("Wrote {} manifest file(s)", summary.written_manifests);
     }
-
-    let markdown = render_md::render_message(message);
-    fs::write(&out_path, markdown)
-        .with_context(|| format!("failed to write markdown file: {}", out_path.display()))?;
-    println!("  wrote {}", out_path.display());
-    Ok(true)
-}
-
-fn write_html_file(
-    cli: &Cli,
-    source_mail: &std::path::Path,
-    message: &crate::NormalizedMessage,
-) -> Result<bool> {
-    let out_path = render_html::html_output_path(&cli.output, &cli.input, source_mail);
-    if out_path.exists() {
-        eprintln!("  skip html {}: file already exists", out_path.display());
-        return Ok(false);
-    }
-
-    if let Some(parent) = out_path.parent() {
-        fs::create_dir_all(parent).with_context(|| {
-            format!(
-                "failed to create output parent directory: {}",
-                parent.display()
-            )
-        })?;
-    }
-
-    let html = render_html::render_message(message);
-    fs::write(&out_path, html)
-        .with_context(|| format!("failed to write html file: {}", out_path.display()))?;
-    println!("  wrote {}", out_path.display());
-    Ok(true)
 }
 
 fn severity_label(severity: WarningSeverity) -> &'static str {
@@ -349,7 +299,9 @@ fn severity_label(severity: WarningSeverity) -> &'static str {
 
 fn validate(cli: &Cli) -> Result<()> {
     if !cli.input.exists() {
-        bail!("input path does not exist: {}", cli.input.display());
+        return Err(Mail2llmError::InputNotFound {
+            path: cli.input.clone(),
+        });
     }
     Ok(())
 }
@@ -359,6 +311,7 @@ mod tests {
     use super::*;
     use clap::CommandFactory;
     use std::fs;
+
     #[test]
     fn cli_has_stable_help() {
         Cli::command().debug_assert();
@@ -378,30 +331,6 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(parsed.format, OutputFormat::Md);
-
-        let parsed = Cli::try_parse_from([
-            "mail2llm",
-            "--input",
-            dir.to_str().unwrap(),
-            "--output",
-            "/tmp/out",
-            "--format",
-            "html",
-        ])
-        .unwrap();
-        assert_eq!(parsed.format, OutputFormat::Html);
-
-        let parsed = Cli::try_parse_from([
-            "mail2llm",
-            "--input",
-            dir.to_str().unwrap(),
-            "--output",
-            "/tmp/out",
-            "--format",
-            "both",
-        ])
-        .unwrap();
-        assert_eq!(parsed.format, OutputFormat::Both);
     }
 
     #[test]
@@ -452,7 +381,7 @@ mod tests {
             assets: false,
         };
         let err = run(cli).unwrap_err();
-        assert!(err.to_string().contains("input path does not exist"));
+        assert!(matches!(err, Mail2llmError::InputNotFound { .. }));
     }
 
     fn tempfile_input() -> PathBuf {

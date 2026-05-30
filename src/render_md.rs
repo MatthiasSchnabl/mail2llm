@@ -31,25 +31,7 @@ pub fn render_message(message: &NormalizedMessage) -> String {
 
 /// Deterministic output path for a source `.eml` under `output_dir`.
 pub fn md_output_path(output_dir: &Path, input_root: &Path, source_eml: &Path) -> PathBuf {
-    let file_name = source_eml
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("message");
-
-    if input_root == source_eml || input_root.is_file() {
-        return output_dir.join(format!("{file_name}.md"));
-    }
-
-    if let Ok(relative) = source_eml.strip_prefix(input_root) {
-        if relative.as_os_str().is_empty() {
-            return output_dir.join(format!("{file_name}.md"));
-        }
-        let mut path = output_dir.join(relative);
-        path.set_extension("md");
-        return path;
-    }
-
-    output_dir.join(format!("{file_name}.md"))
+    crate::paths::MailOutputPaths::new(output_dir, input_root, source_eml).markdown()
 }
 
 fn render_heading(out: &mut String, message: &NormalizedMessage) {

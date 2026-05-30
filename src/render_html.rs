@@ -18,13 +18,19 @@ const RTF_BODY_NOTE: &str = "RTF body shown as raw text (not rendered).";
 
 /// Render a [`NormalizedMessage`] as a standalone sanitized HTML document.
 pub fn render_message(message: &NormalizedMessage) -> String {
-    let mut warnings = message.warnings.clone();
     let subject = message
         .subject()
         .filter(|s| !s.is_empty())
         .unwrap_or(NO_SUBJECT);
 
-    let mut out = String::new();
+    let mut extra_warnings = Vec::new();
+    let mut out = String::with_capacity(
+        512 + message
+            .bodies
+            .iter()
+            .map(|b| b.content.len())
+            .sum::<usize>(),
+    );
     out.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n");
     out.push_str("<meta charset=\"utf-8\">\n");
     out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
@@ -39,11 +45,11 @@ pub fn render_message(message: &NormalizedMessage) -> String {
     out.push_str("</h1>\n</header>\n");
 
     render_metadata_section(&mut out, message);
-    render_body_section(&mut out, message, &mut warnings);
+    render_body_section(&mut out, message, &mut extra_warnings);
     render_attachments_section(&mut out, &message.attachments);
     render_inline_resources_section(&mut out, &message.inline_resources);
     render_styled_runs_section(&mut out, &message.styled_runs);
-    render_warnings_section(&mut out, &warnings);
+    render_warnings_section(&mut out, message.warnings.iter().chain(&extra_warnings));
 
     out.push_str("</body>\n</html>\n");
     out
@@ -67,25 +73,7 @@ ul.plain-list { padding-left: 1.25rem; }
 
 /// Deterministic output path for a source mail file under `output_dir`.
 pub fn html_output_path(output_dir: &Path, input_root: &Path, source_mail: &Path) -> PathBuf {
-    let file_name = source_mail
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("message");
-
-    if input_root == source_mail || input_root.is_file() {
-        return output_dir.join(format!("{file_name}.html"));
-    }
-
-    if let Ok(relative) = source_mail.strip_prefix(input_root) {
-        if relative.as_os_str().is_empty() {
-            return output_dir.join(format!("{file_name}.html"));
-        }
-        let mut path = output_dir.join(relative);
-        path.set_extension("html");
-        return path;
-    }
-
-    output_dir.join(format!("{file_name}.html"))
+    crate::paths::MailOutputPaths::new(output_dir, input_root, source_mail).html()
 }
 
 fn render_metadata_section(out: &mut String, message: &NormalizedMessage) {
@@ -209,12 +197,20 @@ fn render_styled_runs_section(out: &mut String, runs: &[StyledRun]) {
     out.push_str("</ul>\n</section>\n");
 }
 
-fn render_warnings_section(out: &mut String, warnings: &[ConversionWarning]) {
-    if warnings.is_empty() {
-        return;
-    }
-    out.push_str("<section class=\"warnings\">\n<h2>Warnings</h2>\n<ul class=\"plain-list\">\n");
+fn render_warnings_section<'a>(
+    out: &mut String,
+    warnings: impl Iterator<Item = &'a ConversionWarning>,
+) {
+    let mut any = false;
+    let mut section_open = false;
     for warning in warnings {
+        if !any {
+            out.push_str(
+                "<section class=\"warnings\">\n<h2>Warnings</h2>\n<ul class=\"plain-list\">\n",
+            );
+            section_open = true;
+            any = true;
+        }
         out.push_str("<li>[");
         out.push_str(severity_label(warning.severity));
         out.push('/');
@@ -223,7 +219,9 @@ fn render_warnings_section(out: &mut String, warnings: &[ConversionWarning]) {
         out.push_str(&clean_text(&warning.message));
         out.push_str("</li>\n");
     }
-    out.push_str("</ul>\n</section>\n");
+    if section_open {
+        out.push_str("</ul>\n</section>\n");
+    }
 }
 
 fn format_styled_run_html(run: &StyledRun) -> String {

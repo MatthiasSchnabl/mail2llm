@@ -2,41 +2,58 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
 use mail_parser::{
     Addr, Address, HeaderName, HeaderValue, Message, MessageParser, MimeHeaders, PartType,
 };
 
+use crate::error::{Mail2llmError, Result};
+use crate::limits::MAX_ATTACHMENT_BYTES;
 use crate::model::{
     Attachment, AttachmentPayload, BodyKind, BodyOrigin, HeaderField, InlineResource, Mailbox,
     MessageBody, MessageFormat, MessageHeaders, NormalizedMessage, SelectedBody,
 };
 use crate::warnings::{ConversionWarning, WarningCode, WarningSeverity};
 
+/// Result of a single-pass `.eml` parse (message + extractable attachment bytes).
+#[derive(Debug, Clone)]
+pub struct ParsedEmlParts {
+    pub message: NormalizedMessage,
+    pub attachment_payloads: Vec<AttachmentPayload>,
+}
+
 /// Parse an `.eml` file from disk into a [`NormalizedMessage`].
 pub fn parse_eml(path: impl AsRef<Path>) -> Result<NormalizedMessage> {
+    Ok(parse_eml_parsed(path)?.message)
+}
+
+/// Parse an `.eml` file in one pass (message + attachment payloads).
+pub fn parse_eml_parsed(path: impl AsRef<Path>) -> Result<ParsedEmlParts> {
     let path = path.as_ref();
-    let bytes = std::fs::read(path)
-        .with_context(|| format!("failed to read eml file: {}", path.display()))?;
+    let bytes = crate::io_util::read_file(path)?;
     parse_eml_bytes(path, &bytes)
 }
 
-/// Parse `.eml` bytes (used by tests and [`parse_eml`]).
-pub fn parse_eml_bytes(path: impl AsRef<Path>, bytes: &[u8]) -> Result<NormalizedMessage> {
+/// Parse `.eml` bytes (used by tests and [`parse_eml_parsed`]).
+pub fn parse_eml_bytes(path: impl AsRef<Path>, bytes: &[u8]) -> Result<ParsedEmlParts> {
     let path = path.as_ref();
     let message = MessageParser::default()
         .parse(bytes)
-        .ok_or_else(|| anyhow::anyhow!("failed to parse eml: {}", path.display()))?;
+        .ok_or_else(|| Mail2llmError::ParseEml {
+            path: path.to_path_buf(),
+        })?;
     Ok(map_message(path, &message))
 }
 
-fn map_message(path: &Path, message: &Message<'_>) -> NormalizedMessage {
+fn map_message(path: &Path, message: &Message<'_>) -> ParsedEmlParts {
     let mut normalized = NormalizedMessage::new(path, MessageFormat::Eml);
     normalized.headers = map_headers(message);
     normalized.bodies = collect_bodies(message, &mut normalized.warnings);
     select_body(&mut normalized);
-    map_attachments(message, &mut normalized);
-    normalized
+    let attachment_payloads = map_attachments(message, &mut normalized);
+    ParsedEmlParts {
+        message: normalized,
+        attachment_payloads,
+    }
 }
 
 fn map_headers(message: &Message<'_>) -> MessageHeaders {
@@ -52,33 +69,30 @@ fn map_headers(message: &Message<'_>) -> MessageHeaders {
         to: message.to().map(map_mailboxes).unwrap_or_default(),
         cc: message.cc().map(map_mailboxes).unwrap_or_default(),
         bcc: message.bcc().map(map_mailboxes).unwrap_or_default(),
-        raw_date: raw_date.clone(),
+        raw_date,
         date: message.date().map(|dt| dt.to_rfc3339()),
         extra: collect_extra_headers(message),
     }
 }
 
-fn collect_extra_headers(message: &Message<'_>) -> Vec<HeaderField> {
-    const KNOWN: &[&str] = &[
-        "message-id",
-        "subject",
-        "from",
-        "to",
-        "cc",
-        "bcc",
-        "date",
-        "mime-version",
-        "content-type",
-        "content-transfer-encoding",
-    ];
+fn is_known_header(name: &str) -> bool {
+    name.eq_ignore_ascii_case("message-id")
+        || name.eq_ignore_ascii_case("subject")
+        || name.eq_ignore_ascii_case("from")
+        || name.eq_ignore_ascii_case("to")
+        || name.eq_ignore_ascii_case("cc")
+        || name.eq_ignore_ascii_case("bcc")
+        || name.eq_ignore_ascii_case("date")
+        || name.eq_ignore_ascii_case("mime-version")
+        || name.eq_ignore_ascii_case("content-type")
+        || name.eq_ignore_ascii_case("content-transfer-encoding")
+}
 
+fn collect_extra_headers(message: &Message<'_>) -> Vec<HeaderField> {
     message
         .headers()
         .iter()
-        .filter(|header| {
-            let name = header.name().to_ascii_lowercase();
-            !KNOWN.contains(&name.as_str())
-        })
+        .filter(|header| !is_known_header(header.name()))
         .filter_map(|header| {
             header_value_to_string(header.value()).map(|value| HeaderField {
                 name: header.name().to_owned(),
@@ -251,29 +265,14 @@ fn select_body(message: &mut NormalizedMessage) {
     }
 }
 
-/// Lists attachment payloads from an `.eml` file on disk.
+/// Lists attachment payloads from an `.eml` file on disk (re-parses; prefer [`parse_eml_parsed`]).
 pub fn list_eml_attachment_payloads(path: impl AsRef<Path>) -> Result<Vec<AttachmentPayload>> {
-    let path = path.as_ref();
-    let bytes = std::fs::read(path)
-        .with_context(|| format!("failed to read eml file: {}", path.display()))?;
-    list_eml_attachment_payloads_from_bytes(&bytes)
+    Ok(parse_eml_parsed(path)?.attachment_payloads)
 }
 
 /// Lists attachment payloads from parsed `.eml` bytes (used by tests).
 pub fn list_eml_attachment_payloads_from_bytes(bytes: &[u8]) -> Result<Vec<AttachmentPayload>> {
-    let message = MessageParser::default()
-        .parse(bytes)
-        .ok_or_else(|| anyhow::anyhow!("failed to parse eml for attachment extraction"))?;
-    Ok(message
-        .attachments()
-        .filter_map(|part| {
-            let payload = attachment_part_bytes(part)?;
-            Some(AttachmentPayload {
-                metadata: map_attachment_part(part),
-                bytes: payload,
-            })
-        })
-        .collect())
+    Ok(parse_eml_bytes(Path::new("<bytes>"), bytes)?.attachment_payloads)
 }
 
 fn attachment_part_bytes(part: &mail_parser::MessagePart<'_>) -> Option<Vec<u8>> {
@@ -283,15 +282,18 @@ fn attachment_part_bytes(part: &mail_parser::MessagePart<'_>) -> Option<Vec<u8>>
     }
 }
 
-fn map_attachments(message: &Message<'_>, normalized: &mut NormalizedMessage) {
+fn map_attachments(
+    message: &Message<'_>,
+    normalized: &mut NormalizedMessage,
+) -> Vec<AttachmentPayload> {
+    let mut payloads = Vec::new();
+
     for part in message.attachments() {
         let attachment = map_attachment_part(part);
-        let cid = attachment.content_id.clone();
-
-        if attachment.is_inline {
-            if let Some(content_id) = cid.clone() {
+        if let Some(content_id) = attachment.content_id.as_deref() {
+            if attachment.is_inline {
                 normalized.inline_resources.push(InlineResource {
-                    content_id: normalize_content_id(&content_id),
+                    content_id: normalize_content_id(content_id),
                     content_type: attachment.mime_type.clone(),
                     filename: attachment.filename.clone(),
                     size: attachment.size,
@@ -299,8 +301,32 @@ fn map_attachments(message: &Message<'_>, normalized: &mut NormalizedMessage) {
             }
         }
 
+        if let Some(bytes) = attachment_part_bytes(part) {
+            let size = bytes.len() as u64;
+            if size > MAX_ATTACHMENT_BYTES {
+                push_unique_warning(
+                    &mut normalized.warnings,
+                    ConversionWarning::new(
+                        WarningCode::AttachmentSkipped,
+                        format!(
+                            "attachment {:?} skipped: {size} bytes exceeds limit",
+                            attachment.filename
+                        ),
+                        WarningSeverity::Warning,
+                    ),
+                );
+            } else {
+                payloads.push(AttachmentPayload {
+                    metadata: attachment.clone(),
+                    bytes,
+                });
+            }
+        }
+
         normalized.attachments.push(attachment);
     }
+
+    payloads
 }
 
 fn map_attachment_part(part: &mail_parser::MessagePart<'_>) -> Attachment {
@@ -477,7 +503,7 @@ JVBERi0x
             .unwrap();
 
         match parse_eml(file.path()) {
-            Err(err) => assert!(err.to_string().contains("failed to parse eml")),
+            Err(err) => assert!(err.to_string().contains("failed to parse .eml")),
             Ok(msg) => {
                 assert!(
                     msg.warnings
@@ -493,6 +519,7 @@ JVBERi0x
             empty.is_err()
                 || empty
                     .unwrap()
+                    .message
                     .warnings
                     .iter()
                     .any(|w| { w.code == WarningCode::MissingBody }),
@@ -503,6 +530,6 @@ JVBERi0x
     #[test]
     fn unreadable_file_returns_error() {
         let err = parse_eml("/nonexistent/mail2llm-missing.eml").unwrap_err();
-        assert!(err.to_string().contains("failed to read eml file"));
+        assert!(err.to_string().contains("failed to read"));
     }
 }

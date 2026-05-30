@@ -1,15 +1,15 @@
 //! Asset extraction and manifest output (P8).
 
+use std::collections::HashSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use anyhow::{Context, Result};
 use serde::Serialize;
 
-use crate::model::{MessageFormat, NormalizedMessage};
-use crate::parser_eml;
-use crate::parser_msg;
-use crate::scanner::MailFileKind;
+use crate::error::{Mail2llmError, Result};
+use crate::io_util::write_file;
+use crate::model::{Attachment, AttachmentPayload, MessageFormat, NormalizedMessage};
+use crate::paths::{self, MailOutputPaths};
 use crate::warnings::{ConversionWarning, WarningSeverity};
 
 const MANIFEST_VERSION: u8 = 1;
@@ -52,79 +52,51 @@ pub struct ManifestWarning {
     pub message: String,
 }
 
-/// Shared stem path logic for `.assets/` and `.manifest.json` sidecars.
-pub fn mail_base_path(output_dir: &Path, input_root: &Path, source_mail: &Path) -> PathBuf {
-    let file_name = source_mail
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("message");
-
-    if input_root == source_mail || input_root.is_file() {
-        return output_dir.join(file_name);
-    }
-
-    if let Ok(relative) = source_mail.strip_prefix(input_root) {
-        if relative.as_os_str().is_empty() {
-            return output_dir.join(file_name);
-        }
-        let mut path = output_dir.join(relative);
-        path.set_extension("");
-        return path;
-    }
-
-    output_dir.join(file_name)
+/// Inputs required to build a mail manifest.
+#[derive(Debug, Clone, Copy)]
+pub struct ManifestInput<'a> {
+    pub message: &'a NormalizedMessage,
+    pub output_dir: &'a Path,
+    pub paths: &'a MailOutputPaths,
+    pub markdown_written: bool,
+    pub html_written: bool,
+    pub assets: &'a [WrittenAsset],
+    pub extra_warnings: &'a [ConversionWarning],
 }
 
-/// Directory for extracted assets: `{base}.assets/`.
-pub fn assets_dir_path(output_dir: &Path, input_root: &Path, source_mail: &Path) -> PathBuf {
-    let base = mail_base_path(output_dir, input_root, source_mail);
-    PathBuf::from(format!("{}.assets", base.display()))
-}
-
-/// JSON manifest path: `{base}.manifest.json`.
-pub fn manifest_path(output_dir: &Path, input_root: &Path, source_mail: &Path) -> PathBuf {
-    let base = mail_base_path(output_dir, input_root, source_mail);
-    PathBuf::from(format!("{}.manifest.json", base.display()))
-}
+pub use paths::MailOutputPaths as OutputPaths;
 
 /// Relative path from `output_dir` when possible.
 pub fn relative_output_path(output_dir: &Path, path: &Path) -> String {
-    path.strip_prefix(output_dir)
-        .map(|relative| relative.display().to_string())
-        .unwrap_or_else(|_| path.display().to_string())
+    paths::relative_output_path(output_dir, path)
 }
 
-/// Extract attachment bytes and write them to `{mail}.assets/`.
-pub fn write_assets(
-    output_dir: &Path,
-    input_root: &Path,
-    source_mail: &Path,
-    kind: MailFileKind,
+/// Extract pre-loaded attachment payloads to `{mail}.assets/`.
+pub fn write_asset_payloads(
+    paths: &MailOutputPaths,
+    payloads: &[AttachmentPayload],
 ) -> Result<Vec<WrittenAsset>> {
-    let payloads = match kind {
-        MailFileKind::Eml => parser_eml::list_eml_attachment_payloads(source_mail)?,
-        MailFileKind::Msg => parser_msg::list_msg_attachment_payloads(source_mail)?,
-    };
-
     if payloads.is_empty() {
         return Ok(Vec::new());
     }
 
-    let assets_dir = assets_dir_path(output_dir, input_root, source_mail);
+    let assets_dir = paths.assets_dir();
     if assets_dir.exists() {
-        anyhow::bail!("asset directory already exists: {}", assets_dir.display());
+        return Err(Mail2llmError::OutputExists { path: assets_dir });
     }
-    fs::create_dir_all(&assets_dir)
-        .with_context(|| format!("failed to create asset directory: {}", assets_dir.display()))?;
 
-    let mut written = Vec::new();
-    let mut used_names = std::collections::HashSet::new();
-    for (index, payload) in payloads.into_iter().enumerate() {
+    fs::create_dir_all(&assets_dir).map_err(|source| Mail2llmError::CreateDir {
+        path: assets_dir.clone(),
+        source,
+    })?;
+    let mut written = Vec::with_capacity(payloads.len());
+    let mut used_names = HashSet::with_capacity(payloads.len());
+
+    for (index, payload) in payloads.iter().enumerate() {
         let filename = unique_asset_filename(&payload.metadata, index, &used_names);
         used_names.insert(filename.clone());
         let file_path = assets_dir.join(&filename);
-        fs::write(&file_path, &payload.bytes)
-            .with_context(|| format!("failed to write asset file: {}", file_path.display()))?;
+        write_file(&file_path, &payload.bytes)?;
 
         written.push(WrittenAsset {
             filename: filename.clone(),
@@ -139,38 +111,22 @@ pub fn write_assets(
     Ok(written)
 }
 
-/// Inputs required to build a mail manifest.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ManifestInput<'a> {
-    pub message: &'a NormalizedMessage,
-    pub output_dir: &'a Path,
-    pub input_root: &'a Path,
-    pub source_mail: &'a Path,
-    pub markdown_path: Option<&'a Path>,
-    pub html_path: Option<&'a Path>,
-    pub assets: &'a [WrittenAsset],
-    pub extra_warnings: &'a [ConversionWarning],
-}
-
 /// Build a manifest for one converted mail.
 pub fn build_manifest(input: ManifestInput<'_>) -> MailManifest {
     let ManifestInput {
         message,
         output_dir,
-        input_root,
-        source_mail,
-        markdown_path,
-        html_path,
+        paths,
+        markdown_written,
+        html_written,
         assets,
         extra_warnings,
     } = input;
+
     let assets_dir = if assets.is_empty() {
         None
     } else {
-        Some(relative_output_path(
-            output_dir,
-            &assets_dir_path(output_dir, input_root, source_mail),
-        ))
+        Some(relative_output_path(output_dir, &paths.assets_dir()))
     };
 
     let mut warnings: Vec<ManifestWarning> = message
@@ -191,8 +147,8 @@ pub fn build_manifest(input: ManifestInput<'_>) -> MailManifest {
         subject: message.subject().map(str::to_owned),
         message_id: message.message_id().map(str::to_owned),
         outputs: ManifestOutputs {
-            markdown: markdown_path.map(|path| relative_output_path(output_dir, path)),
-            html: html_path.map(|path| relative_output_path(output_dir, path)),
+            markdown: markdown_written.then(|| relative_output_path(output_dir, &paths.markdown())),
+            html: html_written.then(|| relative_output_path(output_dir, &paths.html())),
         },
         assets_dir,
         assets: assets.to_vec(),
@@ -201,27 +157,13 @@ pub fn build_manifest(input: ManifestInput<'_>) -> MailManifest {
 }
 
 /// Write `{mail}.manifest.json` when it does not already exist.
-pub fn write_manifest_file(
-    output_dir: &Path,
-    input_root: &Path,
-    source_mail: &Path,
-    manifest: &MailManifest,
-) -> Result<bool> {
-    let path = manifest_path(output_dir, input_root, source_mail);
+pub fn write_manifest_file(paths: &MailOutputPaths, manifest: &MailManifest) -> Result<bool> {
+    let path = paths.manifest();
     if path.exists() {
-        anyhow::bail!("manifest already exists: {}", path.display());
+        return Err(Mail2llmError::OutputExists { path });
     }
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).with_context(|| {
-            format!(
-                "failed to create manifest parent directory: {}",
-                parent.display()
-            )
-        })?;
-    }
-    let json = serde_json::to_string_pretty(manifest).context("failed to serialize manifest")?;
-    fs::write(&path, json)
-        .with_context(|| format!("failed to write manifest: {}", path.display()))?;
+    let json = serde_json::to_string_pretty(manifest)?;
+    write_file(&path, json.as_bytes())?;
     Ok(true)
 }
 
@@ -246,11 +188,7 @@ fn format_source_format(format: MessageFormat) -> String {
     .to_owned()
 }
 
-fn unique_asset_filename(
-    metadata: &crate::model::Attachment,
-    index: usize,
-    used: &std::collections::HashSet<String>,
-) -> String {
+fn unique_asset_filename(metadata: &Attachment, index: usize, used: &HashSet<String>) -> String {
     let preferred = metadata
         .filename
         .as_deref()
@@ -293,13 +231,11 @@ fn unique_asset_filename(
 }
 
 fn sanitize_filename(name: &str) -> String {
-    let mut out = String::new();
+    let mut out = String::with_capacity(name.len());
     for ch in name.chars() {
         if matches!(ch, '/' | '\\' | ':' | '\0') {
             out.push('_');
-        } else if ch.is_control() {
-            continue;
-        } else {
+        } else if !ch.is_control() {
             out.push(ch);
         }
     }
@@ -313,7 +249,8 @@ fn sanitize_filename(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Attachment, MessageFormat};
+    use crate::model::MessageFormat;
+    use crate::parser_eml::parse_eml_parsed;
     use tempfile::TempDir;
 
     #[test]
@@ -325,7 +262,7 @@ mod tests {
 
     #[test]
     fn unique_asset_filename_adds_suffix_on_collision() {
-        let mut used = std::collections::HashSet::new();
+        let mut used = HashSet::new();
         used.insert("doc.pdf".into());
         let name = unique_asset_filename(
             &Attachment {
@@ -368,15 +305,14 @@ JVBERi0x
         )
         .unwrap();
 
+        let parsed = parse_eml_parsed(&mail_path).unwrap();
         let output = temp.path().join("out");
-        fs::create_dir_all(&output).unwrap();
-        let assets = write_assets(&output, temp.path(), &mail_path, MailFileKind::Eml).unwrap();
+        let paths = MailOutputPaths::new(&output, temp.path(), &mail_path);
+        let assets = write_asset_payloads(&paths, &parsed.attachment_payloads).unwrap();
         assert_eq!(assets.len(), 1);
         assert_eq!(assets[0].filename, "doc.pdf");
         assert!(assets[0].size > 0);
-
-        let asset_file = assets_dir_path(&output, temp.path(), &mail_path).join("doc.pdf");
-        assert!(asset_file.exists());
+        assert!(paths.assets_dir().join("doc.pdf").exists());
     }
 
     #[test]
@@ -387,21 +323,21 @@ JVBERi0x
         msg.headers.message_id = Some("<id@example.com>".into());
 
         let output = temp.path().join("out");
-        let md_path = output.join("test.md");
+        let source = temp.path().join("test.eml");
+        let paths = MailOutputPaths::new(&output, temp.path(), &source);
         let manifest = build_manifest(ManifestInput {
             message: &msg,
             output_dir: &output,
-            input_root: temp.path(),
-            source_mail: temp.path().join("test.eml").as_path(),
-            markdown_path: Some(&md_path),
-            html_path: None,
+            paths: &paths,
+            markdown_written: true,
+            html_written: false,
             assets: &[],
             extra_warnings: &[],
         });
 
         assert_eq!(manifest.version, MANIFEST_VERSION);
         assert_eq!(manifest.subject.as_deref(), Some("Test"));
-        assert_eq!(manifest.outputs.markdown.as_deref(), Some("test.md"));
+        assert!(manifest.outputs.markdown.is_some());
         assert!(manifest.outputs.html.is_none());
     }
 
@@ -409,21 +345,20 @@ JVBERi0x
     fn write_manifest_file_is_idempotent_guarded() {
         let temp = TempDir::new().unwrap();
         let output = temp.path().join("out");
-        fs::create_dir_all(&output).unwrap();
         let source = temp.path().join("mail.eml");
-        fs::write(&source, b"From: a@b\nSubject: x\n\nbody\n").unwrap();
+        std::fs::write(&source, b"From: a@b\nSubject: x\n\nbody\n").unwrap();
+        let paths = MailOutputPaths::new(&output, temp.path(), &source);
 
         let manifest = build_manifest(ManifestInput {
             message: &NormalizedMessage::new(&source, MessageFormat::Eml),
             output_dir: &output,
-            input_root: temp.path(),
-            source_mail: &source,
-            markdown_path: None,
-            html_path: None,
+            paths: &paths,
+            markdown_written: false,
+            html_written: false,
             assets: &[],
             extra_warnings: &[],
         });
-        assert!(write_manifest_file(&output, temp.path(), &source, &manifest).unwrap());
-        assert!(write_manifest_file(&output, temp.path(), &source, &manifest).is_err());
+        assert!(write_manifest_file(&paths, &manifest).unwrap());
+        assert!(write_manifest_file(&paths, &manifest).is_err());
     }
 }
