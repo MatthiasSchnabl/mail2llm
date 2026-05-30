@@ -18,6 +18,8 @@ P8: Asset extraction (`--assets`) writes `{mail}.assets/`; `--manifest` writes `
 
 P9: Anonymized `.eml` fixtures under `tests/fixtures/` with `insta` snapshot tests for Markdown and HTML output.
 
+P10: Pilot report in `docs/pilot-report.md` (backlog complete).
+
 ## Build
 
 ```bash
