@@ -1,20 +1,21 @@
-//! Terminal output: sections, colors, and a compact summary table.
+//! Terminal output: sections, colors, and a compact summary table (German UI).
 
 use std::fmt::Display;
 use std::path::Path;
 
-use console::{style, Term};
 use clap::ValueEnum;
+use console::{style, Term};
 
 use crate::cli::Cli;
 use crate::scanner::{MailFileKind, ScanResult, ScanWarning};
 use crate::warnings::WarningSeverity;
 
-/// Styled CLI output (respects TTY and `NO_COLOR`).
+/// Styled CLI output (respects TTY, `NO_COLOR`, and `--quiet`).
 pub struct Ui {
     term: Term,
     width: usize,
     color: bool,
+    quiet: bool,
 }
 
 /// Per-run counters for the final summary block.
@@ -38,12 +39,12 @@ impl RunSummaryView {
 
 impl Default for Ui {
     fn default() -> Self {
-        Self::new()
+        Self::new(false)
     }
 }
 
 impl Ui {
-    pub fn new() -> Self {
+    pub fn new(quiet: bool) -> Self {
         let term = Term::stdout();
         let width = term.size().1 as usize;
         let color = term.features().colors_supported();
@@ -51,7 +52,12 @@ impl Ui {
             term,
             width: width.clamp(60, 100),
             color,
+            quiet,
         }
+    }
+
+    pub fn is_verbose(&self) -> bool {
+        !self.quiet
     }
 
     pub fn print_banner(&self) {
@@ -65,16 +71,22 @@ impl Ui {
     }
 
     pub fn print_run_config(&self, cli: &Cli) {
-        self.kv("Input", &cli.input.display().to_string());
-        self.kv("Output", &cli.output.display().to_string());
-        self.kv("Format", cli.format.to_possible_value().unwrap().get_name());
+        self.kv("Eingabe", &cli.input_path().display().to_string());
+        self.kv("Ausgabe", &cli.output_path().display().to_string());
         self.kv(
-            "Overwrite",
+            "Format",
+            cli.output_format()
+                .to_possible_value()
+                .unwrap()
+                .get_name(),
+        );
+        self.kv(
+            "Überschreiben",
             cli.overwrite.to_possible_value().unwrap().get_name(),
         );
         let flags = run_flags(cli);
         if !flags.is_empty() {
-            self.kv("Options", &flags);
+            self.kv("Optionen", &flags);
         }
         self.blank();
     }
@@ -92,7 +104,7 @@ impl Ui {
             .filter(|f| f.kind == MailFileKind::Msg)
             .count();
         self.bullet(&format!(
-            "{} mail file(s)  ·  {} .eml  ·  {} .msg",
+            "{} Mail-Datei(en)  ·  {} .eml  ·  {} .msg",
             scan.files.len(),
             eml,
             msg
@@ -101,13 +113,13 @@ impl Ui {
             self.scan_warning(warning);
         }
         if scan.files.is_empty() {
-            self.hint("No mail files found under the input path.");
+            self.hint("Keine Mail-Dateien im Eingabepfad gefunden.");
         }
         self.blank();
     }
 
     pub fn begin_convert_section(&self) {
-        self.section("Convert");
+        self.section("Konvertierung");
     }
 
     pub fn begin_mail(
@@ -133,19 +145,21 @@ impl Ui {
             self.indent(&headline)
         };
         let _ = self.term.write_line(&headline_line);
-        let subject_text = subject.filter(|s| !s.is_empty()).unwrap_or("(no subject)");
-        self.detail("Subject", subject_text);
+        let subject_text = subject
+            .filter(|s| !s.is_empty())
+            .unwrap_or("(kein Betreff)");
+        self.detail("Betreff", subject_text);
         self.detail(
-            "Bodies",
-            &format!("{bodies}  ·  conversion warnings: {warnings}"),
+            "Inhalte",
+            &format!("{bodies} Body/ies  ·  {warnings} Warnung(en)"),
         );
     }
 
     pub fn mail_warning(&self, severity: WarningSeverity, code: &str, message: &str) {
         let label = match severity {
-            WarningSeverity::Info => "info",
-            WarningSeverity::Warning => "warn",
-            WarningSeverity::Error => "error",
+            WarningSeverity::Info => "Info",
+            WarningSeverity::Warning => "Warnung",
+            WarningSeverity::Error => "Fehler",
         };
         let styled = if self.color {
             match severity {
@@ -183,11 +197,15 @@ impl Ui {
     }
 
     pub fn parse_failed(&self, path: &Path, err: impl Display) {
-        self.failed("parse", path, err);
+        self.failed("Parsen", path, err);
     }
 
     pub fn mail_done(&self) {
         self.blank();
+    }
+
+    pub fn hint_public(&self, text: &str) {
+        let _ = self.term.write_line(&self.hint_text(text));
     }
 
     pub fn print_run_summary(
@@ -197,45 +215,49 @@ impl Ui {
         write_html: bool,
         summary: &RunSummaryView,
     ) {
-        self.rule();
-        self.section("Summary");
+        if self.is_verbose() {
+            self.rule();
+        }
+        self.section("Zusammenfassung");
         if summary.parsed_eml > 0 {
-            self.summary_row("Parsed (.eml)", summary.parsed_eml);
+            self.summary_row("Geparst (.eml)", summary.parsed_eml);
         }
         if summary.parsed_msg > 0 {
-            self.summary_row("Parsed (.msg)", summary.parsed_msg);
+            self.summary_row("Geparst (.msg)", summary.parsed_msg);
         }
         if write_md {
-            self.summary_row("Markdown written", summary.rendered_md);
+            self.summary_row("Markdown geschrieben", summary.rendered_md);
         }
         if write_html {
-            self.summary_row("HTML written", summary.rendered_html);
+            self.summary_row("HTML geschrieben", summary.rendered_html);
         }
         if summary.written_asset_dirs > 0 {
-            self.summary_row("Asset directories", summary.written_asset_dirs);
+            self.summary_row("Asset-Ordner", summary.written_asset_dirs);
         }
         if summary.written_manifests > 0 {
-            self.summary_row("Manifests", summary.written_manifests);
+            self.summary_row("Manifeste", summary.written_manifests);
         }
         if summary.parse_failures > 0 {
-            self.summary_row("Parse failures", summary.parse_failures);
+            self.summary_row("Parse-Fehler", summary.parse_failures);
         }
         if summary.output_failures > 0 {
-            self.summary_row("Output failures", summary.output_failures);
+            self.summary_row("Ausgabe-Fehler", summary.output_failures);
         }
         self.blank();
         if summary.had_failures() {
             let msg = format!(
-                "Finished with {} error(s).",
+                "Fertig mit {} Fehler(n).",
                 summary.parse_failures + summary.output_failures
             );
             let _ = self
                 .term
                 .write_line(&self.status_line_text(StatusTag::Failed, &msg));
         } else if summary.parsed_eml + summary.parsed_msg == 0 {
-            let _ = self.term.write_line(&self.hint_text("No mail files were converted."));
+            let _ = self
+                .term
+                .write_line(&self.hint_text("Es wurden keine Mails konvertiert."));
         } else {
-            let msg = format!("All done. Output: {}", cli.output.display());
+            let msg = format!("Fertig. Ausgabe: {}", cli.output_path().display());
             let _ = self
                 .term
                 .write_line(&self.status_line_text(StatusTag::Ok, &msg));
@@ -243,6 +265,9 @@ impl Ui {
     }
 
     fn status_line(&self, tag: StatusTag, detail: &str) {
+        if self.quiet && !matches!(tag, StatusTag::Failed) {
+            return;
+        }
         let line = format!("{}  {}", self.badge(tag), self.dim(detail));
         let _ = self.term.write_line(&self.indent(&line));
     }
@@ -253,12 +278,12 @@ impl Ui {
 
     fn badge(&self, tag: StatusTag) -> String {
         let (name, styled) = match tag {
-            StatusTag::Created => ("created", style("[created]").green()),
-            StatusTag::Replaced => ("replaced", style("[replaced]").cyan()),
-            StatusTag::Skipped => ("skipped", style("[skipped]").yellow()),
-            StatusTag::Failed => ("failed", style("[failed]").red().bold()),
-            StatusTag::ScanWarn => ("scan warn", style("[scan warn]").yellow()),
-            StatusTag::Ok => ("ok", style("[ok]").green().bold()),
+            StatusTag::Created => ("OK", style("[erstellt]").green()),
+            StatusTag::Replaced => ("ersetzt", style("[ersetzt]").cyan()),
+            StatusTag::Skipped => ("übersprungen", style("[übersprungen]").yellow()),
+            StatusTag::Failed => ("Fehler", style("[fehler]").red().bold()),
+            StatusTag::ScanWarn => ("Scan", style("[scan]").yellow()),
+            StatusTag::Ok => ("fertig", style("[fertig]").green().bold()),
         };
         if self.color {
             styled.to_string()
@@ -282,7 +307,7 @@ impl Ui {
     }
 
     fn kv(&self, key: &str, value: &str) {
-        let key_w = 10;
+        let key_w = 14;
         let line = if self.color {
             format!(
                 "  {:key_w$}  {}",
@@ -297,7 +322,7 @@ impl Ui {
     }
 
     fn detail(&self, key: &str, value: &str) {
-        let line = format!("  {:<10} {}", key, self.dim(value));
+        let line = format!("  {:<12} {}", key, self.dim(value));
         let _ = self.term.write_line(&self.indent(&line));
     }
 
@@ -320,12 +345,12 @@ impl Ui {
     fn summary_row(&self, label: &str, count: usize) {
         let line = if self.color {
             format!(
-                "  {:<22} {}",
+                "  {:<24} {}",
                 style(label).dim(),
                 style(count.to_string()).bold()
             )
         } else {
-            format!("  {label:<22} {count}")
+            format!("  {label:<24} {count}")
         };
         let _ = self.term.write_line(&line);
     }
@@ -355,7 +380,7 @@ impl Ui {
 fn run_flags(cli: &Cli) -> String {
     let mut parts = Vec::new();
     if cli.recursive {
-        parts.push("recursive");
+        parts.push("rekursiv");
     }
     if cli.assets {
         parts.push("assets");
@@ -388,7 +413,8 @@ mod tests {
 
     #[test]
     fn ui_constructs_without_panic() {
-        let _ui = Ui::new();
+        let _ui = Ui::new(false);
+        let _quiet = Ui::new(true);
     }
 
     #[test]
@@ -397,5 +423,11 @@ mod tests {
         assert!(!s.had_failures());
         s.parse_failures = 1;
         assert!(s.had_failures());
+    }
+
+    #[test]
+    fn quiet_is_not_verbose() {
+        let ui = Ui::new(true);
+        assert!(!ui.is_verbose());
     }
 }

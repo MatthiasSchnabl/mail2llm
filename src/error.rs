@@ -57,6 +57,22 @@ pub enum Mail2llmError {
         parse_failures: usize,
         output_failures: usize,
     },
+
+    #[error("abgebrochen")]
+    Cancelled,
+
+    #[error("keine Mail-Dateien unter {}", path.display())]
+    InteractiveNoFiles { path: PathBuf },
+
+    #[error("erforderliches Argument fehlt: {flag}")]
+    MissingCliArgument { flag: String },
+
+    #[error("{context}: {source}")]
+    Io {
+        context: String,
+        #[source]
+        source: std::io::Error,
+    },
 }
 
 pub type Result<T> = std::result::Result<T, Mail2llmError>;

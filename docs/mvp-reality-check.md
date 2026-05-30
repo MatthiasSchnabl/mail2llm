@@ -8,11 +8,14 @@ Prüfung des aktuellen Stands nach P10 (CLI, Parser, Markdown/HTML, Assets, Mani
 
 - OS: Linux (Ubuntu, x86_64)
 - Rust: `cargo test` / `cargo clippy` im Projektroot
-- Empfohlener Lauf:
+- **Interaktiv (TTY):** `cargo run` — Assistent für Eingabe/Ausgabe, nummerierte Dateiauswahl (`A` = alle), Konvertierungsoptionen
+- **Batch:**
 
 ```bash
-cargo run -- --input local_samples --output local_out --format both --recursive --assets --manifest --overwrite replace
+cargo run -- --batch --input local_samples --output local_out --format both --recursive --assets --manifest --overwrite replace
 ```
+
+- **Weniger Ausgabe:** `--quiet` / `-q` (nur Fehler und Zusammenfassung)
 
 ## Testdaten (`local_samples/`, gitignored)
 

@@ -4,6 +4,7 @@ pub mod assets;
 pub mod cli;
 pub mod error;
 pub mod html_to_md;
+pub mod interactive;
 pub mod io_util;
 pub mod limits;
 pub mod model;

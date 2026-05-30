@@ -1,52 +1,71 @@
 //! CLI definition and conversion pipeline orchestration.
 
 use std::fs;
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use clap::{Parser, ValueEnum};
+use indicatif::{ProgressBar, ProgressStyle};
 
 use crate::assets::{self, ManifestInput};
 use crate::error::{Mail2llmError, Result};
+use crate::interactive;
 use crate::overwrite::{write_output_file, OverwriteMode, WriteOutcome};
 use crate::parsed_mail::ParsedMail;
 use crate::paths::MailOutputPaths;
 use crate::render_context::build_image_ref_map;
 use crate::render_html;
 use crate::render_md::{self, MarkdownRenderOptions};
-use crate::scanner::{self, MailFileKind, ScanOptions};
+use crate::scanner::{self, MailFileKind, ScanOptions, ScanResult, ScannedMailFile};
 use crate::ui::{RunSummaryView, Ui};
 
 /// Convert `.eml` and `.msg` mail files to Markdown and/or HTML.
 #[derive(Debug, Parser, Clone, PartialEq, Eq)]
-#[command(name = "mail2llm", version, about)]
+#[command(
+    name = "mail2llm",
+    version,
+    about = "Konvertiert .eml- und .msg-Dateien nach Markdown und HTML"
+)]
 pub struct Cli {
     /// Input file or directory.
-    #[arg(long)]
-    pub input: PathBuf,
+    #[arg(long, help = "Eingabedatei oder -ordner")]
+    pub input: Option<PathBuf>,
 
     /// Output directory.
-    #[arg(long)]
-    pub output: PathBuf,
+    #[arg(long, help = "Ausgabeordner")]
+    pub output: Option<PathBuf>,
 
     /// Output format: `md`, `html`, or `both`.
-    #[arg(long, value_enum)]
-    pub format: OutputFormat,
+    #[arg(long, value_enum, help = "Ausgabeformat")]
+    pub format: Option<OutputFormat>,
 
     /// Recursively scan input directories.
-    #[arg(long, default_value_t = false)]
+    #[arg(long, default_value_t = false, help = "Unterordner rekursiv durchsuchen")]
     pub recursive: bool,
 
     /// Write a JSON manifest per converted mail.
-    #[arg(long, default_value_t = false)]
+    #[arg(long, default_value_t = false, help = "JSON-Manifest pro Mail schreiben")]
     pub manifest: bool,
 
     /// Extract attachments and inline assets to sidecar directories.
-    #[arg(long, default_value_t = false)]
+    #[arg(long, default_value_t = false, help = "Anhänge und Inline-Assets extrahieren")]
     pub assets: bool,
 
     /// When an output file or asset directory already exists: skip, fail, or replace.
-    #[arg(long, value_enum, default_value_t = OverwriteMode::Skip)]
+    #[arg(long, value_enum, default_value_t = OverwriteMode::Skip, help = "Verhalten bei vorhandenen Ausgabedateien")]
     pub overwrite: OverwriteMode,
+
+    /// Non-interactive mode: requires `--input`, `--output`, and `--format`.
+    #[arg(long, help = "Batch-Modus ohne Assistenten")]
+    pub batch: bool,
+
+    /// Only print errors and the final summary.
+    #[arg(long, short = 'q', help = "Weniger Ausgabe (nur Fehler und Zusammenfassung)")]
+    pub quiet: bool,
+
+    /// Set by the interactive wizard: subset of files to convert.
+    #[arg(skip)]
+    pub selected_files: Option<Vec<ScannedMailFile>>,
 }
 
 /// Supported output formats for `--format`.
@@ -58,38 +77,120 @@ pub enum OutputFormat {
     Both,
 }
 
+impl Cli {
+    /// Interactive assistant when stdin is a TTY and required flags are missing.
+    pub fn is_interactive_mode(&self) -> bool {
+        if self.batch {
+            return false;
+        }
+        if !std::io::stdin().is_terminal() {
+            return false;
+        }
+        self.input.is_none() || self.output.is_none() || self.format.is_none()
+    }
+
+    /// Runs the wizard when needed, then validates batch arguments.
+    pub fn finalize(mut self) -> Result<Self> {
+        if self.is_interactive_mode() {
+            interactive::run(&mut self)?;
+        }
+        self.require_batch_args()?;
+        Ok(self)
+    }
+
+    fn require_batch_args(&self) -> Result<()> {
+        if self.input.is_none() {
+            return Err(Mail2llmError::MissingCliArgument {
+                flag: "--input".into(),
+            });
+        }
+        if self.output.is_none() {
+            return Err(Mail2llmError::MissingCliArgument {
+                flag: "--output".into(),
+            });
+        }
+        if self.format.is_none() {
+            return Err(Mail2llmError::MissingCliArgument {
+                flag: "--format".into(),
+            });
+        }
+        Ok(())
+    }
+
+    pub(crate) fn input_path(&self) -> &Path {
+        self.input.as_ref().expect("validated input")
+    }
+
+    pub(crate) fn output_path(&self) -> &Path {
+        self.output.as_ref().expect("validated output")
+    }
+
+    pub(crate) fn output_format(&self) -> OutputFormat {
+        self.format.expect("validated format")
+    }
+}
+
 /// Validates CLI options, scans input, and converts each mail file.
 pub fn run(cli: Cli) -> Result<()> {
-    let ui = Ui::new();
-    ui.print_banner();
+    let cli = cli.finalize()?;
+    let ui = Ui::new(cli.quiet);
+    if ui.is_verbose() {
+        ui.print_banner();
+    }
     validate(&cli)?;
-    ui.print_run_config(&cli);
+    if ui.is_verbose() {
+        ui.print_run_config(&cli);
+    }
 
-    let scan_result = scanner::scan(
-        &cli.input,
-        ScanOptions {
-            recursive: cli.recursive,
-        },
+    let scan_result = resolve_scan(&cli);
+    if ui.is_verbose() {
+        ui.print_scan_summary(&scan_result);
+    }
+
+    let files = scan_result.files.clone();
+    if files.is_empty() {
+        if ui.is_verbose() {
+            ui.hint_public("Keine Dateien zum Konvertieren.");
+        }
+        return Ok(());
+    }
+
+    let write_md = matches!(
+        cli.output_format(),
+        OutputFormat::Md | OutputFormat::Both
+    );
+    let write_html = matches!(
+        cli.output_format(),
+        OutputFormat::Html | OutputFormat::Both
     );
 
-    ui.print_scan_summary(&scan_result);
-
-    let write_md = matches!(cli.format, OutputFormat::Md | OutputFormat::Both);
-    let write_html = matches!(cli.format, OutputFormat::Html | OutputFormat::Both);
-
     if write_md || write_html {
-        fs::create_dir_all(&cli.output).map_err(|source| Mail2llmError::CreateDir {
-            path: cli.output.clone(),
+        fs::create_dir_all(cli.output_path()).map_err(|source| Mail2llmError::CreateDir {
+            path: cli.output.clone().unwrap(),
             source,
         })?;
     }
 
-    let mut summary = RunSummaryView::default();
+    let progress = (!cli.quiet && files.len() > 1).then(|| conversion_progress_bar(files.len()));
 
-    for (index, file) in scan_result.files.iter().enumerate() {
-        if index == 0 {
-            ui.begin_convert_section();
+    let mut summary = RunSummaryView::default();
+    let mut convert_section = false;
+
+    for file in &files {
+        if let Some(bar) = &progress {
+            let name = file
+                .path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("?");
+            bar.set_message(name.to_owned());
         }
+
+        if !convert_section && ui.is_verbose() {
+            ui.begin_convert_section();
+            convert_section = true;
+        }
+
         match ParsedMail::load(&file.path, file.kind) {
             Ok(parsed) => {
                 if process_mail(&ui, &cli, &parsed, write_md, write_html, &mut summary).is_err() {
@@ -97,10 +198,18 @@ pub fn run(cli: Cli) -> Result<()> {
                 }
             }
             Err(err) => {
-                ui.parse_failed(&file.path, err);
+                ui.parse_failed(&file.path, &err);
                 summary.parse_failures += 1;
             }
         }
+
+        if let Some(bar) = &progress {
+            bar.inc(1);
+        }
+    }
+
+    if let Some(bar) = progress {
+        bar.finish_and_clear();
     }
 
     ui.print_run_summary(&cli, write_md, write_html, &summary);
@@ -113,6 +222,35 @@ pub fn run(cli: Cli) -> Result<()> {
     }
 
     Ok(())
+}
+
+fn resolve_scan(cli: &Cli) -> ScanResult {
+    if let Some(files) = &cli.selected_files {
+        return ScanResult {
+            files: files.clone(),
+            warnings: Vec::new(),
+        };
+    }
+    scanner::scan(
+        cli.input_path(),
+        ScanOptions {
+            recursive: cli.recursive,
+        },
+    )
+}
+
+
+fn conversion_progress_bar(len: usize) -> ProgressBar {
+    let bar = ProgressBar::new(len as u64);
+    bar.set_style(
+        ProgressStyle::with_template(
+            "{spinner:.green} [{bar:40.cyan/blue}] {pos}/{len} {msg}",
+        )
+        .unwrap()
+        .progress_chars("=>-"),
+    );
+    bar.set_message("Konvertiere …");
+    bar
 }
 
 fn process_mail(
@@ -129,18 +267,20 @@ fn process_mail(
     }
 
     let message = &parsed.message;
-    ui.begin_mail(
-        &parsed.source_path,
-        parsed.kind,
-        message.subject(),
-        message.bodies.len(),
-        message.warnings.len(),
-    );
-    for warning in &message.warnings {
-        ui.mail_warning(warning.severity, warning.code.as_str(), &warning.message);
+    if ui.is_verbose() {
+        ui.begin_mail(
+            &parsed.source_path,
+            parsed.kind,
+            message.subject(),
+            message.bodies.len(),
+            message.warnings.len(),
+        );
+        for warning in &message.warnings {
+            ui.mail_warning(warning.severity, warning.code.as_str(), &warning.message);
+        }
     }
 
-    let paths = MailOutputPaths::new(&cli.output, &cli.input, &parsed.source_path);
+    let paths = MailOutputPaths::new(cli.output_path(), cli.input_path(), &parsed.source_path);
 
     let written_assets = if cli.assets {
         match assets::write_asset_payloads(
@@ -152,20 +292,20 @@ fn process_mail(
                 if !assets.is_empty() {
                     summary.written_asset_dirs += 1;
                     ui.wrote(
-                        &format!("assets ({})", assets.len()),
+                        &format!("Assets ({})", assets.len()),
                         &paths.assets_dir(),
                     );
                 } else if paths.assets_dir().exists() && cli.overwrite == OverwriteMode::Skip {
                     ui.skipped(
-                        "assets",
+                        "Assets",
                         &paths.assets_dir(),
-                        "directory already exists",
+                        "Ordner existiert bereits",
                     );
                 }
                 assets
             }
             Err(err) => {
-                ui.failed("assets", &parsed.source_path, &err);
+                ui.failed("Assets", &parsed.source_path, &err);
                 return Err(err);
             }
         }
@@ -185,7 +325,7 @@ fn process_mail(
                 image_refs: &image_refs,
             },
         );
-        if write_rendered_file(ui, "markdown", &paths.markdown(), &md, cli.overwrite)? {
+        if write_rendered_file(ui, "Markdown", &paths.markdown(), &md, cli.overwrite)? {
             summary.rendered_md += 1;
             md_written = true;
         }
@@ -194,7 +334,7 @@ fn process_mail(
     if write_html
         && write_rendered_file(
             ui,
-            "html",
+            "HTML",
             &paths.html(),
             &render_html::render_message(message),
             cli.overwrite,
@@ -207,7 +347,7 @@ fn process_mail(
     if cli.manifest {
         let manifest = assets::build_manifest(ManifestInput {
             message,
-            output_dir: &cli.output,
+            output_dir: cli.output_path(),
             paths: &paths,
             markdown_written: md_written,
             html_written,
@@ -218,19 +358,21 @@ fn process_mail(
             Ok(written) => {
                 if written {
                     summary.written_manifests += 1;
-                    ui.wrote("manifest", &paths.manifest());
+                    ui.wrote("Manifest", &paths.manifest());
                 } else {
-                    ui.skipped("manifest", &paths.manifest(), "already exists");
+                    ui.skipped("Manifest", &paths.manifest(), "existiert bereits");
                 }
             }
             Err(err) => {
-                ui.failed("manifest", &paths.manifest(), &err);
+                ui.failed("Manifest", &paths.manifest(), &err);
                 return Err(err);
             }
         }
     }
 
-    ui.mail_done();
+    if ui.is_verbose() {
+        ui.mail_done();
+    }
     Ok(())
 }
 
@@ -243,7 +385,7 @@ fn write_rendered_file(
 ) -> Result<bool> {
     match write_output_file(path, contents.as_bytes(), mode)? {
         WriteOutcome::Skipped => {
-            ui.skipped(kind, path, "already exists");
+            ui.skipped(kind, path, "existiert bereits");
             Ok(false)
         }
         WriteOutcome::Created => {
@@ -258,9 +400,9 @@ fn write_rendered_file(
 }
 
 fn validate(cli: &Cli) -> Result<()> {
-    if !cli.input.exists() {
+    if !cli.input_path().exists() {
         return Err(Mail2llmError::InputNotFound {
-            path: cli.input.clone(),
+            path: cli.input.clone().unwrap(),
         });
     }
     Ok(())
@@ -282,6 +424,7 @@ mod tests {
         let dir = tempfile_input();
         let parsed = Cli::try_parse_from([
             "mail2llm",
+            "--batch",
             "--input",
             dir.to_str().unwrap(),
             "--output",
@@ -290,7 +433,8 @@ mod tests {
             "md",
         ])
         .unwrap();
-        assert_eq!(parsed.format, OutputFormat::Md);
+        assert_eq!(parsed.format, Some(OutputFormat::Md));
+        assert!(parsed.batch);
     }
 
     #[test]
@@ -298,6 +442,7 @@ mod tests {
         let dir = tempfile_input();
         let err = Cli::try_parse_from([
             "mail2llm",
+            "--batch",
             "--input",
             dir.to_str().unwrap(),
             "--output",
@@ -314,6 +459,7 @@ mod tests {
         let dir = tempfile_input();
         let parsed = Cli::try_parse_from([
             "mail2llm",
+            "--batch",
             "--input",
             dir.to_str().unwrap(),
             "--output",
@@ -328,10 +474,29 @@ mod tests {
     }
 
     #[test]
+    fn quiet_flag_parses() {
+        let dir = tempfile_input();
+        let parsed = Cli::try_parse_from([
+            "mail2llm",
+            "--batch",
+            "--input",
+            dir.to_str().unwrap(),
+            "--output",
+            "/tmp/out",
+            "--format",
+            "md",
+            "-q",
+        ])
+        .unwrap();
+        assert!(parsed.quiet);
+    }
+
+    #[test]
     fn all_flags_parse() {
         let dir = tempfile_input();
         let parsed = Cli::try_parse_from([
             "mail2llm",
+            "--batch",
             "--input",
             dir.to_str().unwrap(),
             "--output",
@@ -351,16 +516,27 @@ mod tests {
     #[test]
     fn run_fails_when_input_missing() {
         let cli = Cli {
-            input: PathBuf::from("/nonexistent/mail2llm-test-input"),
-            output: PathBuf::from("/tmp/out"),
-            format: OutputFormat::Md,
+            input: Some(PathBuf::from("/nonexistent/mail2llm-test-input")),
+            output: Some(PathBuf::from("/tmp/out")),
+            format: Some(OutputFormat::Md),
             recursive: false,
             manifest: false,
             assets: false,
             overwrite: OverwriteMode::Skip,
+            batch: true,
+            quiet: false,
+            selected_files: None,
         };
         let err = run(cli).unwrap_err();
         assert!(matches!(err, Mail2llmError::InputNotFound { .. }));
+    }
+
+    #[test]
+    fn interactive_mode_when_flags_missing_on_tty() {
+        let cli = Cli::try_parse_from(["mail2llm"]).unwrap();
+        if std::io::stdin().is_terminal() {
+            assert!(cli.is_interactive_mode());
+        }
     }
 
     fn tempfile_input() -> PathBuf {
