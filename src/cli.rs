@@ -8,6 +8,7 @@ use clap::{Parser, ValueEnum};
 use std::fs;
 
 use crate::parser_eml;
+use crate::parser_msg;
 use crate::render_md;
 use crate::scanner::{self, MailFileKind, ScanOptions};
 use crate::warnings::WarningSeverity;
@@ -99,21 +100,20 @@ pub fn run(cli: Cli) -> Result<()> {
     }
 
     let mut parsed_eml = 0usize;
+    let mut parsed_msg = 0usize;
     let mut rendered_md = 0usize;
     for file in &scan_result.files {
-        if file.kind == MailFileKind::Msg {
-            if write_md {
-                eprintln!(
-                    "  skip {}: .msg parsing not implemented",
-                    file.path.display()
-                );
-            }
-            continue;
-        }
+        let parse_result = match file.kind {
+            MailFileKind::Eml => parser_eml::parse_eml(&file.path),
+            MailFileKind::Msg => parser_msg::parse_msg(&file.path),
+        };
 
-        match parser_eml::parse_eml(&file.path) {
+        match parse_result {
             Ok(message) => {
-                parsed_eml += 1;
+                match file.kind {
+                    MailFileKind::Eml => parsed_eml += 1,
+                    MailFileKind::Msg => parsed_msg += 1,
+                }
                 println!(
                     "  parsed {}: subject={:?}, bodies={}, warnings={}",
                     file.path.display(),
@@ -155,6 +155,9 @@ pub fn run(cli: Cli) -> Result<()> {
     if parsed_eml > 0 {
         println!("Parsed {parsed_eml} .eml file(s)");
     }
+    if parsed_msg > 0 {
+        println!("Parsed {parsed_msg} .msg file(s)");
+    }
     if write_md && rendered_md > 0 {
         println!(
             "Wrote {rendered_md} markdown file(s) to {}",
@@ -167,10 +170,10 @@ pub fn run(cli: Cli) -> Result<()> {
 
 fn write_markdown_file(
     cli: &Cli,
-    source_eml: &std::path::Path,
+    source_mail: &std::path::Path,
     message: &crate::NormalizedMessage,
 ) -> Result<bool> {
-    let out_path = render_md::md_output_path(&cli.output, &cli.input, source_eml);
+    let out_path = render_md::md_output_path(&cli.output, &cli.input, source_mail);
     if out_path.exists() {
         eprintln!(
             "  skip markdown {}: file already exists",
