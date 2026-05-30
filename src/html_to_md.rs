@@ -253,7 +253,7 @@ impl<'a> HtmlConverter<'a> {
             if self.peek_char() == Some('<') {
                 break;
             }
-            self.pos += 1;
+            self.consume_char();
         }
         if start < self.pos {
             let raw = &self.input[start..self.pos];
@@ -327,13 +327,13 @@ impl<'a> HtmlConverter<'a> {
             if self.peek_char() == Some('<') {
                 self.parse_markup();
             } else {
-                self.pos += 1;
+                self.consume_char();
             }
         }
     }
 
     fn skip_until(&mut self, needle: &str) {
-        if let Some(idx) = self.input[self.pos..].find(needle) {
+        if let Some(idx) = self.rest().find(needle) {
             self.pos += idx + needle.len();
         } else {
             self.pos = self.input.len();
@@ -345,7 +345,7 @@ impl<'a> HtmlConverter<'a> {
             if self.peek_char() == Some(ch) {
                 return;
             }
-            self.pos += 1;
+            self.consume_char();
         }
     }
 
@@ -409,7 +409,7 @@ impl<'a> HtmlConverter<'a> {
                 let quote = self.consume_char().unwrap();
                 let start = self.pos;
                 while self.pos < self.input.len() && self.peek_char() != Some(quote) {
-                    self.pos += 1;
+                    self.consume_char();
                 }
                 let value = self.input[start..self.pos].to_owned();
                 if self.peek_char() == Some(quote) {
@@ -424,7 +424,7 @@ impl<'a> HtmlConverter<'a> {
                     if ch.is_whitespace() || ch == '>' {
                         break;
                     }
-                    self.pos += 1;
+                    self.consume_char();
                 }
                 decode_entities(&self.input[start..self.pos])
             }
@@ -445,12 +445,21 @@ impl<'a> HtmlConverter<'a> {
         }
     }
 
+    fn rest(&self) -> &str {
+        if self.input.is_char_boundary(self.pos) {
+            &self.input[self.pos..]
+        } else {
+            let boundary = self.input[..self.pos].char_indices().next_back().map(|(i, _)| i);
+            boundary.map_or("", |i| &self.input[i..])
+        }
+    }
+
     fn starts_with(&self, needle: &str) -> bool {
-        self.input[self.pos..].starts_with(needle)
+        self.rest().starts_with(needle)
     }
 
     fn peek_char(&self) -> Option<char> {
-        self.input[self.pos..].chars().next()
+        self.rest().chars().next()
     }
 
     fn consume_char(&mut self) -> Option<char> {
@@ -637,5 +646,12 @@ mod tests {
         let md = html_to_markdown("<p>ok</p><script>alert(1)</script>").unwrap();
         assert!(md.contains("ok"));
         assert!(!md.contains("alert"));
+    }
+
+    #[test]
+    fn handles_utf8_in_html_body() {
+        let md = html_to_markdown("<p>Bestellbestätigung für München</p>").unwrap();
+        assert!(md.contains("Bestellbestätigung"));
+        assert!(md.contains("München"));
     }
 }
