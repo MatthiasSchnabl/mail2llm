@@ -1,11 +1,11 @@
 ---
 source: tests/regression_snapshots.rs
-expression: render_markdown_message(&message)
+expression: stabilize_paths(render_markdown_message(message))
 ---
 # Attachment fixture
 
 ## Metadata
-- Source: /home/matthias/Rust/mail2llm/tests/fixtures/with_attachment.eml
+- Source: $MAIL2LLM_ROOT/tests/fixtures/with_attachment.eml
 - Format: Eml
 - Message-ID: attach-fixture@example.com
 - From: alice@example.com

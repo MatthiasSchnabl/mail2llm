@@ -1,0 +1,56 @@
+---
+source: tests/regression_snapshots.rs
+expression: stabilize_paths(render_html_message(message))
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>creating&#32;an&#32;outlook&#32;message&#32;file - mail2llm</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #1a1a1a; }
+header { border-bottom: 1px solid #ddd; margin-bottom: 1.5rem; padding-bottom: 0.5rem; }
+section { margin-bottom: 1.5rem; }
+section h2 { font-size: 1.1rem; margin-bottom: 0.5rem; }
+.metadata dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; }
+.metadata dt { font-weight: 600; }
+.metadata dd { margin: 0; }
+.body-content { border: 1px solid #eee; border-radius: 4px; padding: 1rem; background: #fafafa; }
+.body-note { color: #666; font-style: italic; margin-bottom: 0.75rem; }
+.plain-body { white-space: pre-wrap; font-family: inherit; margin: 0; }
+.warnings li { color: #8a4b00; }
+ul.plain-list { padding-left: 1.25rem; }
+</style>
+</head>
+<body>
+<header>
+<h1>creating&#32;an&#32;outlook&#32;message&#32;file</h1>
+</header>
+<section class="metadata">
+<h2>Metadata</h2>
+<dl>
+<dt>Source</dt><dd>&#47;home&#47;matthias&#47;Rust&#47;mail2llm&#47;tests&#47;fixtures&#47;msg_parser_ascii.msg</dd>
+<dt>Format</dt><dd>Msg</dd>
+<dt>Message-ID</dt><dd>&lt;c58b1b52f61f4789ba40339c6e993440&gt;</dd>
+<dt>From</dt><dd>from@domain.com&#32;&lt;from@domain.com&gt;</dd>
+<dt>To</dt><dd>to@domain.com&#32;&lt;to@domain.com&gt;</dd>
+<dt>Cc</dt><dd>—</dd>
+<dt>Date</dt><dd>2017-06-01T15:24:31.902Z</dd>
+</dl>
+</section>
+<section class="body">
+<h2>Body</h2>
+<div class="body-content">
+<p class="body-note">Plain text body (not HTML).</p>
+<pre class="plain-body">This&#32;message&#32;is&#32;created&#32;by&#32;Aspose.Email</pre>
+</div>
+</section>
+<section class="warnings">
+<h2>Warnings</h2>
+<ul class="plain-list">
+<li>[warning/rtf_fallback_failed] RTF&#32;body&#32;present&#32;but&#32;HTML&#32;could&#32;not&#32;be&#32;extracted&#32;from&#32;RTF</li>
+</ul>
+</section>
+</body>
+</html>

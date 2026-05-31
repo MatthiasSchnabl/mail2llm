@@ -1,0 +1,71 @@
+---
+source: tests/regression_snapshots.rs
+expression: stabilize_paths(render_html_message(message))
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FW:&#32;[WARNING:&#32;ATTACHMENT(S)&#32;MAY&#32;CONTAIN&#32;MALWARE]Please&#32;check&#32;all&#32;aspects&#32;in&#32;documents - mail2llm</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #1a1a1a; }
+header { border-bottom: 1px solid #ddd; margin-bottom: 1.5rem; padding-bottom: 0.5rem; }
+section { margin-bottom: 1.5rem; }
+section h2 { font-size: 1.1rem; margin-bottom: 0.5rem; }
+.metadata dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; }
+.metadata dt { font-weight: 600; }
+.metadata dd { margin: 0; }
+.body-content { border: 1px solid #eee; border-radius: 4px; padding: 1rem; background: #fafafa; }
+.body-note { color: #666; font-style: italic; margin-bottom: 0.75rem; }
+.plain-body { white-space: pre-wrap; font-family: inherit; margin: 0; }
+.warnings li { color: #8a4b00; }
+ul.plain-list { padding-left: 1.25rem; }
+</style>
+</head>
+<body>
+<header>
+<h1>FW:&#32;[WARNING:&#32;ATTACHMENT(S)&#32;MAY&#32;CONTAIN&#32;MALWARE]Please&#32;check&#32;all&#32;aspects&#32;in&#32;documents</h1>
+</header>
+<section class="metadata">
+<h2>Metadata</h2>
+<dl>
+<dt>Source</dt><dd>&#47;home&#47;matthias&#47;Rust&#47;mail2llm&#47;tests&#47;fixtures&#47;msg_parser_attachment.msg</dd>
+<dt>Format</dt><dd>Msg</dd>
+<dt>Message-ID</dt><dd>—</dd>
+<dt>From</dt><dd>Nagisetti,&#32;Satya&#32;&lt;&#47;O&#61;EXCHANGELABS&#47;OU&#61;EXCHANGE&#32;ADMINISTRATIVE&#32;GROUP&#32;(FYDIBOHF23SPDLT)&#47;CN&#61;RECIPIENTS&#47;CN&#61;86F45813C35F4A95827A8DFA04ACF406-SATYAN-SATY&gt;</dd>
+<dt>To</dt><dd>InfoSec&#32;&lt;infosec@netapp.com&gt;</dd>
+<dt>Cc</dt><dd>—</dd>
+<dt>Date</dt><dd>2020-06-09T07:07:00Z</dd>
+</dl>
+</section>
+<section class="body">
+<h2>Body</h2>
+<div class="body-content">
+Arial;Courier New;Symbol;Courier New;"Constantia";"Calisto MT";"Arial";"Segoe UI";;;*************<div>*<p>Team,***</p>*<p>**&nbsp;**</p>*<p>This email and the attachment looks to be a suspicious, please investigate. ***</p>*<p>**&nbsp;**</p>*<div>*<p>*<b>*<span style="color:#1F3864">Regards, ***</span>*</b>*</p>*<p>*<b>*<span style="color:#1F3864">**&nbsp;**</span>*</b>*</p>*<p>***<img width="132" height="191" style="" src="cid:image002.jpg@01D63E5A.C9557CD0" align="left">**<b>*<span style="color:#2F5496">Satya Nagisetti*</span>*</b>*<b>*<span style="color:#2F5496">***</span>*</b>*</p>*<p>*<b>*<span style="color:#2F5496">NetApp (NBLR)***</span>*</b>*</p>*<p>*<b>*<span style="color:#2F5496">**&nbsp;**</span>*</b>*</p>*<p>*<b>*<span style="color:#2F5496">IT Global Service Delivery***</span>*</b>*</p>*<p>*<b>*<span style="color:#2F5496">End User Services (EUS)***</span>*</b>*</p>*<p>*<b>*<span style="color:#2F5496">Internal: 2-191-3452***</span>*</b>*</p>*<p>*<b>*<span style="color:#2F5496">Desk: +91-80-6110-3452***</span>*</b>*</p>*<p>*<b>*<span style="color:#2F5496">Mobile: +91 96861 91154***</span>*</b>*</p>*<p>*<b>*<span style="color:#2F5496">Email: *</span>*</b>*<b>*<u>*<span style="color:#0070C0">*<a href="mailto:Satya.Nagisetti@netapp.com" rel="noopener noreferrer">*<span style="color:#0070C0">Satya.Nagisetti@netapp.com*</span>*</a>*</span>*</u>*</b>*<b>*<span style="color:#2F5496">***</span>*</b>*</p>*</div>*<p>**&nbsp;**</p>*<div>*<div style="">*<p>*<b>From:*</b> Support Arvest LLC *&lt;duncan@docsign-online.com*&gt; *<br>*<b>Sent:*</b> Tuesday, June 9, 2020 12:35 PM*<br>*<b>To:*</b> Nagisetti, Satya *&lt;Satya.Nagisetti@netapp.com*&gt;*<br>*<b>Subject:*</b> [WARNING: ATTACHMENT(S) MAY CONTAIN MALWARE]Please check all aspects in documents***</p>*</div>*</div>*<p>**&nbsp;**</p>*****<table align="left" style=""><tbody><tr><td style="">*<p style="">*<b>*<span style="color:yellow">NetApp Security WARNING*</span>*</b>*<span style="color:yellow">: This is an external email. Do not click links or open attachments unless you recognize the sender and know the content is safe. *</span>*<span style="">***</span>*</p>*</td></tr></tbody></table>*<p style="">*<span style="">*<br>*<br>***</span>*</p>*<div>*****<table style=""><tbody><tr><td style="">*<p>*<span style="">Greetings,***</span>*</p>*<p>*<span style="">I'm writing to you to clarify one particular dilemma:***</span>*</p>*<p>*<span style="">A week ago we discussed with your chief a chance to gain a loan for initiatives of Arvest LLC Globally.*<br>Don't worry - we haven't met any troubles, I just should be absolutely sure that I have completed all documents correctly.*<br>Your supervisor said that you're the best in this area, so it will be a good idea to send documentation to you. I have attached all documentation straight to this mail - please check all aspects and message me if anything will be inappropriate. ***</span>*</p>*<p>*<span style="">*&nbsp;***</span>*</p>*<p>*<span style="">Thanks*<br>Michael r. Trask*<br>Technology Director*<br>*<br>*<br>*<br>*<br>*<br>*<br>*<br>*<br>*</span>*<strong>*<span style="color:white">*&lt;O**&amp;^#^@*&gt;*&lt;*&lt;*&gt;@K*&gt;*</span>*</strong>*<span style="">*<br>*&nbsp;***</span>*</p>*</td></tr></tbody></table>*<p>*<span style="">*<img width="1" height="1" style="">*</span>*<span style="">***</span>*</p>*</div>*</div>**
+</div>
+</section>
+<section class="attachments">
+<h2>Attachments</h2>
+<ul class="plain-list">
+<li>loan_proposal.doc&#32;(application&#47;msword,&#32;16896&#32;bytes,&#32;inline:&#32;true)</li>
+<li>image001.png&#32;(image&#47;png,&#32;86993&#32;bytes,&#32;inline:&#32;true)</li>
+<li>image002.jpg&#32;(image&#47;jpeg,&#32;7640&#32;bytes,&#32;inline:&#32;true)</li>
+</ul>
+</section>
+<section class="inline-resources">
+<h2>Inline Resources</h2>
+<ul class="plain-list">
+<li>cid:5edf3491d7d4b_7273ffcc4158fc8102754db@skq-prd-us-i-0d1e270d365bf2d74.mail (application&#47;msword,&#32;16896&#32;bytes)</li>
+<li>cid:image001.png@01D63E5A.C9557CD0 (image&#47;png,&#32;86993&#32;bytes)</li>
+<li>cid:image002.jpg@01D63E5A.C9557CD0 (image&#47;jpeg,&#32;7640&#32;bytes)</li>
+</ul>
+</section>
+<section class="warnings">
+<h2>Warnings</h2>
+<ul class="plain-list">
+<li>[warning/unsafe_html_removed] unsafe&#32;or&#32;disallowed&#32;HTML&#32;was&#32;removed&#32;during&#32;sanitization</li>
+</ul>
+</section>
+</body>
+</html>

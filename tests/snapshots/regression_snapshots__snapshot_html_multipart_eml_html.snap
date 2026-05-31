@@ -1,6 +1,6 @@
 ---
 source: tests/regression_snapshots.rs
-expression: render_html_message(&message)
+expression: stabilize_paths(render_html_message(message))
 ---
 <!DOCTYPE html>
 <html lang="en">

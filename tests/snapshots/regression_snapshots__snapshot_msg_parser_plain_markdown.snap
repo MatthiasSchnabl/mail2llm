@@ -1,0 +1,54 @@
+---
+source: tests/regression_snapshots.rs
+expression: stabilize_paths(render_markdown_message(message))
+---
+# Test Email
+
+## Metadata
+- Source: $MAIL2LLM_ROOT/tests/fixtures/msg_parser_plain.msg
+- Format: Msg
+- Message-ID: —
+- From: —
+- To: marirs@outlook.com <marirs@outlook.com>
+- Cc: Sriram Govindan <marirs@aol.in>, marirs@outlook.in <marirs@outlook.in>
+- Date: 2021-01-05T03:00:32.102Z
+
+## Body
+_Body was HTML. Basic HTML-to-Markdown conversion was applied._
+
+Arial;Courier New;Symbol;Courier New;;;****
+
+
+*
+
+
+* Test Email****
+
+
+*
+
+
+*** ***
+
+
+*
+
+
+*--****
+
+
+*
+
+
+*** ***
+
+
+*
+
+
+**
+
+## Attachments
+- 1 Days Left—35% off cloud space, upgrade now! (unknown, 0 bytes, inline: false)
+- milky-way-2695569_960_720.jpg (application/jpg, 222169 bytes, inline: false)
+- Test Email.msg (application/msg, 413184 bytes, inline: false)

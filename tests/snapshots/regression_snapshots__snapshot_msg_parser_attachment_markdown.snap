@@ -1,0 +1,204 @@
+---
+source: tests/regression_snapshots.rs
+expression: stabilize_paths(render_markdown_message(message))
+---
+# FW: [WARNING: ATTACHMENT(S) MAY CONTAIN MALWARE]Please check all aspects in documents
+
+## Metadata
+- Source: $MAIL2LLM_ROOT/tests/fixtures/msg_parser_attachment.msg
+- Format: Msg
+- Message-ID: —
+- From: Nagisetti, Satya </O=EXCHANGELABS/OU=EXCHANGE ADMINISTRATIVE GROUP (FYDIBOHF23SPDLT)/CN=RECIPIENTS/CN=86F45813C35F4A95827A8DFA04ACF406-SATYAN-SATY>
+- To: InfoSec <infosec@netapp.com>
+- Cc: —
+- Date: 2020-06-09T07:07:00Z
+
+## Body
+_Body was HTML. Basic HTML-to-Markdown conversion was applied._
+
+Arial;Courier New;Symbol;Courier New;"Constantia";"Calisto MT";"Arial";"Segoe UI";;;****
+
+
+*
+
+
+Team,***
+
+
+*
+
+
+** **
+
+
+*
+
+
+This email and the attachment looks to be a suspicious, please investigate. ***
+
+
+*
+
+
+** **
+
+
+*
+
+
+*
+
+
+****** **Regards, *******************
+
+
+*
+
+
+************** **************
+
+
+*
+
+
+***[image]******* **Satya Nagisetti***********************************
+
+
+*
+
+
+****** **NetApp (NBLR)*******************
+
+
+*
+
+
+************** **************
+
+
+*
+
+
+****** **IT Global Service Delivery*******************
+
+
+*
+
+
+****** **End User Services (EUS)*******************
+
+
+*
+
+
+****** **Internal: 2-191-3452*******************
+
+
+*
+
+
+****** **Desk: +91-80-6110-3452*******************
+
+
+*
+
+
+****** **Mobile: +91 96861 91154*******************
+
+
+*
+
+
+****** **Email: ****************⟦style underline⟧*⟦/style⟧****⟦style underline⟧*⟦/style⟧****⟦style underline⟧[*](mailto:Satya.Nagisetti@netapp.com)⟦/style⟧** **⟦style underline⟧[Satya.Nagisetti@netapp.com*](mailto:Satya.Nagisetti@netapp.com)⟦/style⟧****⟦style underline⟧[*](mailto:Satya.Nagisetti@netapp.com)⟦/style⟧****⟦style underline⟧*⟦/style⟧****⟦style underline⟧*⟦/style⟧**********************************
+
+
+*
+
+
+*
+
+
+** **
+
+
+*
+
+
+*
+
+
+*
+
+
+* **From:*** Support Arvest LLC *<duncan@docsign-online.com*> *
+* **Sent:*** Tuesday, June 9, 2020 12:35 PM*
+* **To:*** Nagisetti, Satya *<Satya.Nagisetti@netapp.com*>*
+* **Subject:***[WARNING: ATTACHMENT(S) MAY CONTAIN MALWARE]Please check all aspects in documents***
+
+
+*
+
+
+*
+
+
+*
+
+
+** **
+
+
+***
+
+
+*
+******* **NetApp Security WARNING*********: This is an external email. Do not click links or open attachments unless you recognize the sender and know the content is safe. *******
+
+
+*
+
+
+*
+
+
+**
+*
+****
+
+
+*
+
+
+***
+
+
+*
+** Greetings,****** I'm writing to you to clarify one particular dilemma:****** A week ago we discussed with your chief a chance to gain a loan for initiatives of Arvest LLC Globally.* Don't worry - we haven't met any troubles, I just should be absolutely sure that I have completed all documents correctly.* Your supervisor said that you're the best in this area, so it will be a good idea to send documentation to you. I have attached all documentation straight to this mail - please check all aspects and message me if anything will be inappropriate. ******* ****** Thanks* Michael r. Trask* Technology Director*******************<O**&^#^@*>*<*<*>@K*>*********** *****
+
+
+*
+
+
+*
+
+
+**[image]******
+
+
+*
+
+
+*
+
+
+**
+
+## Attachments
+- loan_proposal.doc (application/msword, 16896 bytes, inline: true)
+- image001.png (image/png, 86993 bytes, inline: true)
+- image002.jpg (image/jpeg, 7640 bytes, inline: true)
+
+## Inline Resources
+- cid:5edf3491d7d4b_7273ffcc4158fc8102754db@skq-prd-us-i-0d1e270d365bf2d74.mail (application/msword, 16896 bytes)
+- cid:image001.png@01D63E5A.C9557CD0 (image/png, 86993 bytes)
+- cid:image002.jpg@01D63E5A.C9557CD0 (image/jpeg, 7640 bytes)

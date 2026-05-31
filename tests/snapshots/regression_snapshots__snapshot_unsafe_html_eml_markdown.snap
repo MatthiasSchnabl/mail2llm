@@ -1,11 +1,11 @@
 ---
 source: tests/regression_snapshots.rs
-expression: render_markdown_message(&message)
+expression: stabilize_paths(render_markdown_message(message))
 ---
 # Unsafe HTML fixture
 
 ## Metadata
-- Source: /home/matthias/Rust/mail2llm/tests/fixtures/unsafe_html.eml
+- Source: $MAIL2LLM_ROOT/tests/fixtures/unsafe_html.eml
 - Format: Eml
 - Message-ID: unsafe-fixture@example.com
 - From: alice@example.com

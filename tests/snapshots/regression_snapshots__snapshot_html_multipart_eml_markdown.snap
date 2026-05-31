@@ -1,11 +1,11 @@
 ---
 source: tests/regression_snapshots.rs
-expression: render_markdown_message(&message)
+expression: stabilize_paths(render_markdown_message(message))
 ---
 # HTML multipart fixture
 
 ## Metadata
-- Source: /home/matthias/Rust/mail2llm/tests/fixtures/html_multipart.eml
+- Source: $MAIL2LLM_ROOT/tests/fixtures/html_multipart.eml
 - Format: Eml
 - Message-ID: html-fixture@example.com
 - From: alice@example.com

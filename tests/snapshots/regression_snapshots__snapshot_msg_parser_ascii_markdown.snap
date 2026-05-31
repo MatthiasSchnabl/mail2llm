@@ -1,0 +1,20 @@
+---
+source: tests/regression_snapshots.rs
+expression: stabilize_paths(render_markdown_message(message))
+---
+# creating an outlook message file
+
+## Metadata
+- Source: $MAIL2LLM_ROOT/tests/fixtures/msg_parser_ascii.msg
+- Format: Msg
+- Message-ID: <c58b1b52f61f4789ba40339c6e993440>
+- From: from@domain.com <from@domain.com>
+- To: to@domain.com <to@domain.com>
+- Cc: —
+- Date: 2017-06-01T15:24:31.902Z
+
+## Body
+This message is created by Aspose.Email
+
+## Warnings
+- [warning/rtf_fallback_failed] RTF body present but HTML could not be extracted from RTF

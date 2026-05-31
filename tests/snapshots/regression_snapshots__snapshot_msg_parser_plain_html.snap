@@ -1,0 +1,57 @@
+---
+source: tests/regression_snapshots.rs
+expression: stabilize_paths(render_html_message(message))
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test&#32;Email - mail2llm</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #1a1a1a; }
+header { border-bottom: 1px solid #ddd; margin-bottom: 1.5rem; padding-bottom: 0.5rem; }
+section { margin-bottom: 1.5rem; }
+section h2 { font-size: 1.1rem; margin-bottom: 0.5rem; }
+.metadata dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; }
+.metadata dt { font-weight: 600; }
+.metadata dd { margin: 0; }
+.body-content { border: 1px solid #eee; border-radius: 4px; padding: 1rem; background: #fafafa; }
+.body-note { color: #666; font-style: italic; margin-bottom: 0.75rem; }
+.plain-body { white-space: pre-wrap; font-family: inherit; margin: 0; }
+.warnings li { color: #8a4b00; }
+ul.plain-list { padding-left: 1.25rem; }
+</style>
+</head>
+<body>
+<header>
+<h1>Test&#32;Email</h1>
+</header>
+<section class="metadata">
+<h2>Metadata</h2>
+<dl>
+<dt>Source</dt><dd>&#47;home&#47;matthias&#47;Rust&#47;mail2llm&#47;tests&#47;fixtures&#47;msg_parser_plain.msg</dd>
+<dt>Format</dt><dd>Msg</dd>
+<dt>Message-ID</dt><dd>—</dd>
+<dt>From</dt><dd>—</dd>
+<dt>To</dt><dd>marirs@outlook.com&#32;&lt;marirs@outlook.com&gt;</dd>
+<dt>Cc</dt><dd>Sriram&#32;Govindan&#32;&lt;marirs@aol.in&gt;,&#32;marirs@outlook.in&#32;&lt;marirs@outlook.in&gt;</dd>
+<dt>Date</dt><dd>2021-01-05T03:00:32.102Z</dd>
+</dl>
+</section>
+<section class="body">
+<h2>Body</h2>
+<div class="body-content">
+Arial;Courier New;Symbol;Courier New;;;*****************<div>*<p>*<span style="">Test Email***</span>*</p>*<p>*<span style="">**&nbsp;**</span>*</p>*<p>*<span style="">--***</span>*</p>*<p>*<span style="">**&nbsp;**</span>*</p>*</div>**
+</div>
+</section>
+<section class="attachments">
+<h2>Attachments</h2>
+<ul class="plain-list">
+<li>1&#32;Days&#32;Left—35%&#32;off&#32;cloud&#32;space,&#32;upgrade&#32;now!&#32;(unknown,&#32;0&#32;bytes,&#32;inline:&#32;false)</li>
+<li>milky-way-2695569_960_720.jpg&#32;(application&#47;jpg,&#32;222169&#32;bytes,&#32;inline:&#32;false)</li>
+<li>Test&#32;Email.msg&#32;(application&#47;msg,&#32;413184&#32;bytes,&#32;inline:&#32;false)</li>
+</ul>
+</section>
+</body>
+</html>
