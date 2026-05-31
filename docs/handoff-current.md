@@ -15,9 +15,9 @@ Dieses Dokument beschreibt den **Ist-Stand im Repository** (Code + Git), nicht d
 | Feld | Wert |
 |------|------|
 | Branch | `master` |
-| HEAD | `accb1d0` — `feat: arrow-key navigation in interactive wizard` |
+| HEAD | `4f5bd83` — `fix: improve eml plain html body selection` |
 | Backlog P1–P10 | abgeschlossen (siehe `docs/pilot-report.md`, Commit `a0e807b`) |
-| Nachgelagerte Commits | UI/UX (`57927a6`–`accb1d0`), Refactor (`426fe7a`), HTML→MD-Fix (`eafd790`), Tabellen/Assets-MD/`--overwrite` (`696fcaa`) |
+| Nachgelagerte Commits | UI/UX (`57927a6`–`accb1d0`), Refactor (`426fe7a`), HTML→MD-Fix (`eafd790`), Tabellen/Assets-MD/`--overwrite` (`696fcaa`), EML Body-Auswahl (`4f5bd83`) |
 
 ## 3. Umgesetzte Phasen
 
@@ -26,7 +26,7 @@ Dieses Dokument beschreibt den **Ist-Stand im Repository** (Code + Git), nicht d
 | P1 Skeleton | erledigt | `5bd41ac` | CLI, Modulstruktur |
 | P2 File Scanner | erledigt | `d8b4d36` | `.eml`/`.msg`, rekursiv optional |
 | P3 NormalizedMessage | erledigt | `7335649` | `src/model.rs`, `warnings.rs` |
-| P4 .eml Parser | erledigt | `d7a3298` | `mail-parser`, Body-Priorität Html vor Plain |
+| P4 .eml Parser | erledigt | `d7a3298` | `mail-parser`; Body-Priorität seit `4f5bd83`: natives Html > PlainText > GeneratedHtml |
 | P5 Markdown Renderer | erledigt | `5c91ae1` | `src/render_md.rs` |
 | P5b HTML→MD | erledigt | `068aeaf` | `src/html_to_md.rs`, kein Roh-HTML im MD bei Fehler |
 | P6 .msg Parser | erledigt | `8251196` | `msg_parser`, Html → GeneratedHtml → Plain |
@@ -36,6 +36,20 @@ Dieses Dokument beschreibt den **Ist-Stand im Repository** (Code + Git), nicht d
 | P10 Pilot Report | erledigt | `a0e807b` | `docs/pilot-report.md` |
 | — Post-P10 Qualität | erledigt | `696fcaa`, `eafd790` | Tabellen-MD, `cid`-Bildrefs, `--overwrite` |
 | — Post-P10 UX | erledigt | `57927a6`–`accb1d0` | Terminal-UI, deutscher Wizard, `--quiet`, `--batch` |
+| — EML Plain-vs-HTML-Heuristik | erledigt | `4f5bd83` | siehe Abschnitt 3.1 |
+| — MSG-insta-Fixtures | erledigt | `8fc8f57` | 3× `.msg`, insta MD/HTML, `parser_msg` unverändert |
+
+### 3.1 EML Plain-vs-HTML-Heuristik (erledigt, `4f5bd83`)
+
+| Aspekt | Stand |
+|--------|--------|
+| Commit | `4f5bd8366f7b77aa67954a80c21033e61974f9a1` |
+| Code | nur `src/parser_eml.rs` (`select_body`) |
+| `parser_msg` | unverändert (MSG: Html → GeneratedHtml → PlainText) |
+| Reality-Check-Befund | Plain-`.eml` → HTML als `selected_body` **behoben** |
+| Regel | natives `Html` > `PlainText` > `GeneratedHtml` |
+| Snapshots | 3× EML-Snapshots bewusst aktualisiert (`plain`, `with_attachment`) |
+| CHRAG-Report | `chat-history-rag/docs/reports/mail2llm-eml-plain-html-real-task-result.md` |
 
 ## 4. Tatsächlich funktionierende CLI-Optionen
 
@@ -63,9 +77,11 @@ Dieses Dokument beschreibt den **Ist-Stand im Repository** (Code + Git), nicht d
 
 - Bibliothek: `mail-parser` 0.11
 - `parse_eml` / `parse_eml_parsed` → `NormalizedMessage` + `AttachmentPayload` für P8
-- **Body-Auswahl:** `Html` \| `GeneratedHtml` vor `PlainText` (`select_body`)
+- **Body-Auswahl (`select_body`, seit `4f5bd83`):** natives `Html` > `PlainText` > `GeneratedHtml`
+- `GeneratedHtml` (Plain im HTML-Slot von `mail-parser`) verdrängt `PlainText` nicht mehr
+- Multipart/alternative mit echtem HTML: weiterhin `Html` bevorzugt
 - Attachments/Inline-Metadaten gemappt; Parse-Fehler pro Datei → stderr, Lauf geht weiter
-- Bekannt: Plain-`.eml` kann als HTML-Body gewählt werden (Heuristik `mail-parser`) → MD über HTML→MD
+- **Grenze:** inhaltlich äquivalentes natives HTML vs. Plain kann das Modell nicht sicher vergleichen (nur Part-Typ)
 
 ### MSG (`src/parser_msg.rs`)
 
@@ -130,19 +146,18 @@ cargo clippy --all-targets --all-features -- -D warnings
 
 Letzter dokumentierter Lauf (nach Format-Bereinigung): alle drei grün.
 
-- **Unit-Tests:** 103 (lib + eingebettete Modultests)
-- **Integration:** 7 (`tests/regression_snapshots.rs`, insta für 4 Fixtures × MD/HTML)
+- **Unit-Tests:** 105 (lib + eingebettete Modultests, inkl. EML-Body-Auswahl)
+- **Integration:** 13 insta-Snapshots (`tests/regression_snapshots.rs`: 4× EML + 3× MSG × MD/HTML), 5 MSG-Regression (`tests/msg_regression.rs`)
 - **Fixtures:** `tests/fixtures/plain.eml`, `html_multipart.eml`, `unsafe_html.eml`, `with_attachment.eml`
 
 ## 10. Bekannte Probleme
 
 | Problem | Schwere | Quelle |
 |---------|---------|--------|
-| Plain-`.eml` → HTML als `selected_body` | Qualität | `mvp-reality-check.md`, Parser-Heuristik |
 | Komplexe HTML-Tabellen nur vereinfacht | Qualität | `html_to_md`, IKEA-Realtest |
 | Newsletter-Footer/Tracking-Zeilen in MD | Qualität | Realmail |
 | Inline-Bilder ohne `--assets` | Erwartet | `[image]` oder `cid:` ohne Auflösung |
-| Kein `.msg` insta-Snapshot | Testlücke | `pilot-report.md` |
+| `.msg` insta-Snapshots nur für 3 msg_parser-Fixtures | Testabdeckung | seit MSG-Fixtures-Task; kein breiter Nutzer-Korpus |
 | RTF in MSG nicht gerendert | Scope | nur Warning + Roh/Plain |
 | `styled_runs` selten aus Parser befüllt | Lücke | meist HTML→MD-Heuristik |
 | README vs. Code (manifest/assets) | Doku | `README.md` veraltet |
@@ -166,13 +181,12 @@ Keine feste Priorisierung — nur Kandidaten mit Begründung:
 
 | Kandidat | Begründung |
 |----------|------------|
-| **Doku-Sync** | `README.md`, `handoff-p1-p6.md` widersprechen dem Code; CHRAG brauht eine Quelle der Wahrheit |
-| **P9-Erweiterung: MSG-Fixtures** | Kein insta-Korpus für `.msg`; Regressionsrisiko bei `msg_parser`-Updates |
+| **RTF-only MSG** | RTF-only Body: Verhalten schärfen oder dokumentieren; kein RTF→HTML-Renderer |
+| **Packaging/Release** | P1–P10 + Qualitätsfixes stabil — erst nach weiterer Qualitätsprüfung (Realmail, Gates) |
+| **Doku-Sync** | `README.md` (manifest/assets „later“), `handoff-p1-p6.md`, `mvp-reality-check.md` Plain→HTML-Zeile |
 | **CLI-Finalisierung** | `--color-mode`, `--sanitize-html`, Verbosity aus `concept.md` §11 noch offen |
-| **Parser-Heuristik EML** | Plain-vs-HTML-Entscheidung dokumentiert offen (Handoff §13 / MVP) |
-| **RTF→Text/MD** | MSG mit RTF-only Body bleibt schwach |
-| **Packaging/Release** | P1–P10 stabil, Gates grün — Kandidat für crates.io/GitHub Release, Windows/Linux CI |
-| **CHRAG Re-Ingestion** | Neuer Slim-Test nur mit `handoff-current.md` + `mvp-reality-check.md` |
+| **RTF→Text/MD** | MSG mit RTF-only Body bleibt schwach (Renderer) |
+| **CHRAG Re-Ingestion** | Nach Handoff-Update: `handoff-current.md` + `mvp-reality-check.md` neu ingestieren |
 
 P8/P7/P5b sind **nicht** mehr offene Implementierungs-Backlog-Items.
 
