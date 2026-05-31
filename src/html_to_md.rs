@@ -551,7 +551,10 @@ impl<'a> HtmlConverter<'a> {
         if self.input.is_char_boundary(self.pos) {
             &self.input[self.pos..]
         } else {
-            let boundary = self.input[..self.pos].char_indices().next_back().map(|(i, _)| i);
+            let boundary = self.input[..self.pos]
+                .char_indices()
+                .next_back()
+                .map(|(i, _)| i);
             boundary.map_or("", |i| &self.input[i..])
         }
     }
@@ -777,19 +780,13 @@ mod tests {
 
     #[test]
     fn table_two_column_becomes_key_value() {
-        let md = html_to_markdown(
-            "<table><tr><td>Order</td><td>12345</td></tr></table>",
-        )
-        .unwrap();
+        let md = html_to_markdown("<table><tr><td>Order</td><td>12345</td></tr></table>").unwrap();
         assert!(md.contains("**Order**: 12345"));
     }
 
     #[test]
     fn table_dedupes_identical_cells_in_row() {
-        let md = html_to_markdown(
-            "<table><tr><td>Total</td><td>Total</td></tr></table>",
-        )
-        .unwrap();
+        let md = html_to_markdown("<table><tr><td>Total</td><td>Total</td></tr></table>").unwrap();
         assert!(md.contains("Total"));
         assert!(!md.contains("Total | Total"));
     }
@@ -813,11 +810,8 @@ mod tests {
         use crate::render_context::ImageRefMap;
 
         let map = ImageRefMap::from_pairs(&[("logo@cid", "mail.assets/logo.png")]);
-        let md = html_to_markdown_with_refs(
-            r#"<img src="cid:logo@cid" alt="Logo">"#,
-            &map,
-        )
-        .unwrap();
+        let md =
+            html_to_markdown_with_refs(r#"<img src="cid:logo@cid" alt="Logo">"#, &map).unwrap();
         assert!(md.contains("![Logo](mail.assets/logo.png)"));
     }
 }

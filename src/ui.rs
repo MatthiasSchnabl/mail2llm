@@ -75,10 +75,7 @@ impl Ui {
         self.kv("Ausgabe", &cli.output_path().display().to_string());
         self.kv(
             "Format",
-            cli.output_format()
-                .to_possible_value()
-                .unwrap()
-                .get_name(),
+            cli.output_format().to_possible_value().unwrap().get_name(),
         );
         self.kv(
             "Überschreiben",

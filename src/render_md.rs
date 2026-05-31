@@ -3,11 +3,11 @@
 use std::path::{Path, PathBuf};
 
 use crate::html_to_md::html_to_markdown_with_refs;
-use crate::render_context::ImageRefMap;
 use crate::model::{
     Attachment, BodyKind, InlineResource, Mailbox, MessageBody, MessageFormat, NormalizedMessage,
     StyledRun, TextStyle,
 };
+use crate::render_context::ImageRefMap;
 use crate::warnings::{ConversionWarning, WarningSeverity};
 
 const NO_SUBJECT: &str = "(no subject)";

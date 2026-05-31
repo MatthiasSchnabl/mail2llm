@@ -36,7 +36,11 @@ impl WriteOutcome {
 }
 
 /// Writes a file according to `mode`.
-pub fn write_output_file(path: &Path, contents: &[u8], mode: OverwriteMode) -> Result<WriteOutcome> {
+pub fn write_output_file(
+    path: &Path,
+    contents: &[u8],
+    mode: OverwriteMode,
+) -> Result<WriteOutcome> {
     if path.exists() {
         match mode {
             OverwriteMode::Skip => return Ok(WriteOutcome::Skipped),
@@ -67,12 +71,12 @@ pub fn prepare_asset_directory(path: &Path, mode: OverwriteMode) -> Result<()> {
         OverwriteMode::Fail => Err(Mail2llmError::OutputExists {
             path: path.to_path_buf(),
         }),
-        OverwriteMode::Replace => fs::remove_dir_all(path).map_err(|source| {
-            Mail2llmError::CreateDir {
+        OverwriteMode::Replace => {
+            fs::remove_dir_all(path).map_err(|source| Mail2llmError::CreateDir {
                 path: path.to_path_buf(),
                 source,
-            }
-        }),
+            })
+        }
     }
 }
 

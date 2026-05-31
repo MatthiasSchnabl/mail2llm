@@ -40,15 +40,27 @@ pub struct Cli {
     pub format: Option<OutputFormat>,
 
     /// Recursively scan input directories.
-    #[arg(long, default_value_t = false, help = "Unterordner rekursiv durchsuchen")]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "Unterordner rekursiv durchsuchen"
+    )]
     pub recursive: bool,
 
     /// Write a JSON manifest per converted mail.
-    #[arg(long, default_value_t = false, help = "JSON-Manifest pro Mail schreiben")]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "JSON-Manifest pro Mail schreiben"
+    )]
     pub manifest: bool,
 
     /// Extract attachments and inline assets to sidecar directories.
-    #[arg(long, default_value_t = false, help = "Anhänge und Inline-Assets extrahieren")]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "Anhänge und Inline-Assets extrahieren"
+    )]
     pub assets: bool,
 
     /// When an output file or asset directory already exists: skip, fail, or replace.
@@ -60,7 +72,11 @@ pub struct Cli {
     pub batch: bool,
 
     /// Only print errors and the final summary.
-    #[arg(long, short = 'q', help = "Weniger Ausgabe (nur Fehler und Zusammenfassung)")]
+    #[arg(
+        long,
+        short = 'q',
+        help = "Weniger Ausgabe (nur Fehler und Zusammenfassung)"
+    )]
     pub quiet: bool,
 
     /// Set by the interactive wizard: subset of files to convert.
@@ -155,14 +171,8 @@ pub fn run(cli: Cli) -> Result<()> {
         return Ok(());
     }
 
-    let write_md = matches!(
-        cli.output_format(),
-        OutputFormat::Md | OutputFormat::Both
-    );
-    let write_html = matches!(
-        cli.output_format(),
-        OutputFormat::Html | OutputFormat::Both
-    );
+    let write_md = matches!(cli.output_format(), OutputFormat::Md | OutputFormat::Both);
+    let write_html = matches!(cli.output_format(), OutputFormat::Html | OutputFormat::Both);
 
     if write_md || write_html {
         fs::create_dir_all(cli.output_path()).map_err(|source| Mail2llmError::CreateDir {
@@ -239,15 +249,12 @@ fn resolve_scan(cli: &Cli) -> ScanResult {
     )
 }
 
-
 fn conversion_progress_bar(len: usize) -> ProgressBar {
     let bar = ProgressBar::new(len as u64);
     bar.set_style(
-        ProgressStyle::with_template(
-            "{spinner:.green} [{bar:40.cyan/blue}] {pos}/{len} {msg}",
-        )
-        .unwrap()
-        .progress_chars("=>-"),
+        ProgressStyle::with_template("{spinner:.green} [{bar:40.cyan/blue}] {pos}/{len} {msg}")
+            .unwrap()
+            .progress_chars("=>-"),
     );
     bar.set_message("Konvertiere …");
     bar
@@ -283,24 +290,13 @@ fn process_mail(
     let paths = MailOutputPaths::new(cli.output_path(), cli.input_path(), &parsed.source_path);
 
     let written_assets = if cli.assets {
-        match assets::write_asset_payloads(
-            &paths,
-            &parsed.attachment_payloads,
-            cli.overwrite,
-        ) {
+        match assets::write_asset_payloads(&paths, &parsed.attachment_payloads, cli.overwrite) {
             Ok(assets) => {
                 if !assets.is_empty() {
                     summary.written_asset_dirs += 1;
-                    ui.wrote(
-                        &format!("Assets ({})", assets.len()),
-                        &paths.assets_dir(),
-                    );
+                    ui.wrote(&format!("Assets ({})", assets.len()), &paths.assets_dir());
                 } else if paths.assets_dir().exists() && cli.overwrite == OverwriteMode::Skip {
-                    ui.skipped(
-                        "Assets",
-                        &paths.assets_dir(),
-                        "Ordner existiert bereits",
-                    );
+                    ui.skipped("Assets", &paths.assets_dir(), "Ordner existiert bereits");
                 }
                 assets
             }

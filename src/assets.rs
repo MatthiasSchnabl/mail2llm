@@ -8,8 +8,8 @@ use serde::Serialize;
 
 use crate::error::{Mail2llmError, Result};
 use crate::io_util::write_file;
-use crate::overwrite::{prepare_asset_directory, write_output_file, OverwriteMode};
 use crate::model::{Attachment, AttachmentPayload, MessageFormat, NormalizedMessage};
+use crate::overwrite::{prepare_asset_directory, write_output_file, OverwriteMode};
 use crate::paths::{self, MailOutputPaths};
 use crate::warnings::{ConversionWarning, WarningSeverity};
 
@@ -319,8 +319,7 @@ JVBERi0x
         let output = temp.path().join("out");
         let paths = MailOutputPaths::new(&output, temp.path(), &mail_path);
         let assets =
-            write_asset_payloads(&paths, &parsed.attachment_payloads, OverwriteMode::Fail)
-                .unwrap();
+            write_asset_payloads(&paths, &parsed.attachment_payloads, OverwriteMode::Fail).unwrap();
         assert_eq!(assets.len(), 1);
         assert_eq!(assets[0].filename, "doc.pdf");
         assert!(assets[0].size > 0);
@@ -370,11 +369,7 @@ JVBERi0x
             assets: &[],
             extra_warnings: &[],
         });
-        assert!(
-            write_manifest_file(&paths, &manifest, OverwriteMode::Fail).unwrap()
-        );
-        assert!(
-            write_manifest_file(&paths, &manifest, OverwriteMode::Fail).is_err()
-        );
+        assert!(write_manifest_file(&paths, &manifest, OverwriteMode::Fail).unwrap());
+        assert!(write_manifest_file(&paths, &manifest, OverwriteMode::Fail).is_err());
     }
 }

@@ -28,13 +28,13 @@ pub use model::{
     MessageBody, MessageFormat, MessageHeaders, NormalizedMessage, SelectedBody, StyledRun,
     TextStyle,
 };
+pub use overwrite::{OverwriteMode, WriteOutcome};
 pub use parsed_mail::{parse_mail, ParsedMail};
 pub use parser_eml::parse_eml;
 pub use parser_msg::parse_msg;
 pub use paths::MailOutputPaths;
-pub use render_html::{html_output_path, render_message as render_html_message};
-pub use overwrite::{OverwriteMode, WriteOutcome};
 pub use render_context::{build_image_ref_map, ImageRefMap};
+pub use render_html::{html_output_path, render_message as render_html_message};
 pub use render_md::{
     md_output_path, render_message as render_markdown_message, MarkdownRenderOptions,
 };

@@ -118,11 +118,7 @@ fn select_conversion_with_arrows(
 ) -> Result<ConversionChoices> {
     let format_idx = Select::with_theme(theme)
         .with_prompt("Ausgabeformat (↑↓ · Enter)")
-        .items(&[
-            "Nur Markdown (.md)",
-            "Nur HTML",
-            "Markdown und HTML",
-        ])
+        .items(&["Nur Markdown (.md)", "Nur HTML", "Markdown und HTML"])
         .default(2)
         .interact()
         .map_err(dialoguer_error)?;
@@ -229,7 +225,10 @@ fn print_conversion_summary(choices: &ConversionChoices) -> Result<()> {
 
 /// Parst Dateiauswahl per Text (Tests): `A`, `1`, `1,3`.
 #[cfg(test)]
-fn parse_file_selection(line: &str, file_count: usize) -> std::result::Result<Vec<usize>, &'static str> {
+fn parse_file_selection(
+    line: &str,
+    file_count: usize,
+) -> std::result::Result<Vec<usize>, &'static str> {
     if file_count == 0 {
         return Err("Keine Dateien vorhanden.");
     }
