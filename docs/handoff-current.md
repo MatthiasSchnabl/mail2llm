@@ -15,9 +15,9 @@ Dieses Dokument beschreibt den **Ist-Stand im Repository** (Code + Git), nicht d
 | Feld | Wert |
 |------|------|
 | Branch | `master` |
-| HEAD | `4f5bd83` — `fix: improve eml plain html body selection` |
+| HEAD | `a616da6` — `fix: clarify rtf msg fallback behavior` |
 | Backlog P1–P10 | abgeschlossen (siehe `docs/pilot-report.md`, Commit `a0e807b`) |
-| Nachgelagerte Commits | UI/UX (`57927a6`–`accb1d0`), Refactor (`426fe7a`), HTML→MD-Fix (`eafd790`), Tabellen/Assets-MD/`--overwrite` (`696fcaa`), EML Body-Auswahl (`4f5bd83`) |
+| Nachgelagerte Commits | UI/UX (`57927a6`–`accb1d0`), Refactor (`426fe7a`), HTML→MD-Fix (`eafd790`), Tabellen/Assets-MD/`--overwrite` (`696fcaa`), EML Body-Auswahl (`4f5bd83`), RTF/MSG-Klarstellung (`a616da6`) |
 
 ## 3. Umgesetzte Phasen
 
@@ -38,6 +38,7 @@ Dieses Dokument beschreibt den **Ist-Stand im Repository** (Code + Git), nicht d
 | — Post-P10 UX | erledigt | `57927a6`–`accb1d0` | Terminal-UI, deutscher Wizard, `--quiet`, `--batch` |
 | — EML Plain-vs-HTML-Heuristik | erledigt | `4f5bd83` | siehe Abschnitt 3.1 |
 | — MSG-insta-Fixtures | erledigt | `8fc8f57` | 3× `.msg`, insta MD/HTML, `parser_msg` unverändert |
+| — RTF/MSG-Verhalten | erledigt | `a616da6` | siehe Abschnitt 3.2 |
 
 ### 3.1 EML Plain-vs-HTML-Heuristik (erledigt, `4f5bd83`)
 
@@ -50,6 +51,21 @@ Dieses Dokument beschreibt den **Ist-Stand im Repository** (Code + Git), nicht d
 | Regel | natives `Html` > `PlainText` > `GeneratedHtml` |
 | Snapshots | 3× EML-Snapshots bewusst aktualisiert (`plain`, `with_attachment`) |
 | CHRAG-Report | `chat-history-rag/docs/reports/mail2llm-eml-plain-html-real-task-result.md` |
+
+### 3.2 RTF/MSG-Verhalten (erledigt, `a616da6`)
+
+| Aspekt | Stand |
+|--------|--------|
+| Commit | `a616da6` — `fix: clarify rtf msg fallback behavior` |
+| Code | `src/parser_msg.rs` (Warning-Text), Tests/Doku; `parser_eml.rs` **unverändert** |
+| Fixture | `tests/fixtures/msg_parser_ascii.msg` (upstream `ascii.msg`) |
+| Bodies | PlainText **und** RTF vorhanden; kein natives/Generated HTML |
+| `selected_body` | `PlainText`, solange PlainText vorhanden ist |
+| RTF | als `BodyKind::Rtf` modelliert, **nicht** selektiert |
+| `rtf_fallback_failed` | nur fehlgeschlagene RTF→HTML-Extraktion (`html_from_rtf()`); kein Missing-Body bei vorhandenem Plain |
+| Renderer | kein eigener RTF→HTML- oder RTF→Markdown-Renderer |
+| Snapshots | ASCII-MSG MD/HTML bewusst aktualisiert (Warning-Text) |
+| CHRAG-Report | `chat-history-rag/docs/reports/mail2llm-rtf-msg-real-task-result.md` |
 
 ## 4. Tatsächlich funktionierende CLI-Optionen
 
@@ -88,8 +104,9 @@ Dieses Dokument beschreibt den **Ist-Stand im Repository** (Code + Git), nicht d
 - Bibliothek: `msg_parser` 0.3
 - Gleiche Pipeline wie EML nach `NormalizedMessage`
 - **Body-Auswahl:** Html → GeneratedHtml → PlainText
-- RTF: als Body/Rohinhalt, kein RTF→HTML-Renderer (Warning `rtf_fallback_failed` möglich)
-- Kein versioniertes `.msg`-Snapshot-Korpus (nur Unit-Tests mit konstruierten Bytes)
+- RTF: als Body/Rohinhalt modelliert, nicht selektiert; kein RTF→HTML-/RTF→Markdown-Renderer
+- `rtf_fallback_failed`: wenn RTF vorhanden und `html_from_rtf()` scheitert; bei gleichzeitigem PlainText klärt die Warning, dass PlainText genutzt wird (seit `a616da6`)
+- Regression: 3× `.msg` unter `tests/fixtures/` mit insta MD/HTML (`msg_parser_ascii.msg` = Plain+RTF-Anker)
 
 ## 6. Renderer-Stand
 
@@ -147,8 +164,8 @@ cargo clippy --all-targets --all-features -- -D warnings
 Letzter dokumentierter Lauf (nach Format-Bereinigung): alle drei grün.
 
 - **Unit-Tests:** 105 (lib + eingebettete Modultests, inkl. EML-Body-Auswahl)
-- **Integration:** 13 insta-Snapshots (`tests/regression_snapshots.rs`: 4× EML + 3× MSG × MD/HTML), 5 MSG-Regression (`tests/msg_regression.rs`)
-- **Fixtures:** `tests/fixtures/plain.eml`, `html_multipart.eml`, `unsafe_html.eml`, `with_attachment.eml`
+- **Integration:** 13 insta-Snapshots (`tests/regression_snapshots.rs`: 4× EML + 3× MSG × MD/HTML), 6 MSG-Regression (`tests/msg_regression.rs`, inkl. ASCII Plain+RTF)
+- **Fixtures:** `tests/fixtures/plain.eml`, `html_multipart.eml`, `unsafe_html.eml`, `with_attachment.eml`; MSG: `msg_parser_plain.msg`, `msg_parser_ascii.msg`, `msg_parser_attachment.msg`
 
 ## 10. Bekannte Probleme
 
@@ -158,7 +175,7 @@ Letzter dokumentierter Lauf (nach Format-Bereinigung): alle drei grün.
 | Newsletter-Footer/Tracking-Zeilen in MD | Qualität | Realmail |
 | Inline-Bilder ohne `--assets` | Erwartet | `[image]` oder `cid:` ohne Auflösung |
 | `.msg` insta-Snapshots nur für 3 msg_parser-Fixtures | Testabdeckung | seit MSG-Fixtures-Task; kein breiter Nutzer-Korpus |
-| RTF in MSG nicht gerendert | Scope | nur Warning + Roh/Plain |
+| RTF in MSG nicht gerendert | Scope | dokumentiert (`a616da6`); Warning + Plain wenn vorhanden; RTF-only ohne Plain → `missing_body` |
 | `styled_runs` selten aus Parser befüllt | Lücke | meist HTML→MD-Heuristik |
 | README vs. Code (manifest/assets) | Doku | `README.md` veraltet |
 | `cargo fmt` auf master war bis Chore ausstehend | Tooling | behoben in separatem Commit |
@@ -181,12 +198,12 @@ Keine feste Priorisierung — nur Kandidaten mit Begründung:
 
 | Kandidat | Begründung |
 |----------|------------|
-| **RTF-only MSG** | RTF-only Body: Verhalten schärfen oder dokumentieren; kein RTF→HTML-Renderer |
+| **Doku-Sync** | `README.md` (manifest/assets „later“ teils behoben), `handoff-p1-p6.md`, `mvp-reality-check.md` |
+| **Realmail-Smoke** | nicht-sensitive lokale Beispiele (`local_samples/`, gitignored) gegen IKEA/Plain-Regression |
 | **Packaging/Release** | P1–P10 + Qualitätsfixes stabil — erst nach weiterer Qualitätsprüfung (Realmail, Gates) |
-| **Doku-Sync** | `README.md` (manifest/assets „later“), `handoff-p1-p6.md`, `mvp-reality-check.md` Plain→HTML-Zeile |
 | **CLI-Finalisierung** | `--color-mode`, `--sanitize-html`, Verbosity aus `concept.md` §11 noch offen |
-| **RTF→Text/MD** | MSG mit RTF-only Body bleibt schwach (Renderer) |
-| **CHRAG Re-Ingestion** | Nach Handoff-Update: `handoff-current.md` + `mvp-reality-check.md` neu ingestieren |
+| **RTF→Text/MD** | bewusst out of scope; RTF-only MSG ohne Plain bleibt schwach (`missing_body`) |
+| **CHRAG Re-Ingestion** | Nach diesem Handoff-Update: `handoff-current.md` + `mvp-reality-check.md` neu ingestieren |
 
 P8/P7/P5b sind **nicht** mehr offene Implementierungs-Backlog-Items.
 
