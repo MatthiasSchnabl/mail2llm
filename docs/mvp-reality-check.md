@@ -82,7 +82,7 @@ cargo run -- --input "local_samples/eml/IKEA - Bestellbestätigung.eml" \
 ## Fehler / Auffälligkeiten
 
 - **Kein Nutzer-Korpus im Repo** — beabsichtigt (`.gitignore`); Realtests lokal mit `local_samples/`
-- **Plain-`.eml` kann als HTML gewählt werden** — Parser-Heuristik; MD nutzt dann HTML→MD
+- **Plain-`.eml` wurde als HTML ausgewählt** *(historischer Befund, Smoke vor Fix)* — Parser wählte bei plain-only `.eml` fälschlich `GeneratedHtml` statt `PlainText`; Markdown lief dann über HTML→MD. **Behoben** durch `4f5bd8366f7b77aa67954a80c21033e61974f9a1` — `fix: improve eml plain html body selection` (`src/parser_eml.rs`: natives Html > PlainText > GeneratedHtml).
 - **CHRAG-Pilot:** weiterhin kein fachlicher Implementierungshebel für mail2llm (siehe `docs/chrag-real-test-p1-p6.md`)
 
 ## Gates

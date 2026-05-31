@@ -30,6 +30,7 @@ Copied from the [`msg_parser`](https://github.com/marirs/msg-parser-rs) crate te
 | Renderer | no RTF→HTML or RTF→Markdown conversion (by design) |
 
 True **RTF-only** MSG files (no HTML, no plain) keep `Rtf` on the model but do not select it; expect `missing_body` plus `rtf_fallback_failed`. mail2llm does not implement an RTF renderer.
+
 | `msg_parser_attachment.msg` | `data/attachment.msg` | Attachment metadata focus |
 
 No real user mail. Do not commit production `.msg` files.
