@@ -17,4 +17,4 @@ expression: stabilize_paths(render_markdown_message(message))
 This message is created by Aspose.Email
 
 ## Warnings
-- [warning/rtf_fallback_failed] RTF body present but HTML could not be extracted from RTF
+- [warning/rtf_fallback_failed] RTF body present; HTML could not be extracted from RTF (plain text body is used)

@@ -74,23 +74,65 @@ fn msg_parser_plain_has_no_attachment_bytes_on_model() {
 }
 
 #[test]
-fn msg_parser_ascii_plain_body_or_rtf_warning() {
-    // ascii.msg: RTF present; HTML often empty — plain text may be selected or RTF warning emitted.
+fn msg_parser_ascii_selects_plain_when_plain_and_rtf_present() {
+    // Upstream ascii.msg: native HTML empty, RTF present, plain text available.
+    // Selection stays PlainText; rtf_fallback_failed documents failed RTF→HTML only.
     let message = parse_msg_fixture("msg_parser_ascii.msg");
     assert!(
         message.subject().is_some_and(|s| !s.trim().is_empty()),
         "expected subject"
     );
-    let has_plain = message
+
+    let selected = message
         .selected_body
-        .is_some_and(|s| s.kind == BodyKind::PlainText);
-    let has_rtf_warning = message
+        .expect("ascii fixture should select plain text body");
+    assert_eq!(selected.kind, BodyKind::PlainText);
+
+    assert!(
+        message.bodies.iter().any(|b| b.kind == BodyKind::PlainText),
+        "expected PlainText body part in bodies"
+    );
+    assert!(
+        message.bodies.iter().any(|b| b.kind == BodyKind::Rtf),
+        "expected Rtf body part retained for inspection"
+    );
+    assert!(
+        !message
+            .bodies
+            .iter()
+            .any(|b| matches!(b.kind, BodyKind::Html | BodyKind::GeneratedHtml)),
+        "ascii fixture should not expose native or generated HTML bodies"
+    );
+
+    let rtf_warnings: Vec<_> = message
         .warnings
         .iter()
-        .any(|w| w.code == WarningCode::RtfFallbackFailed);
+        .filter(|w| w.code == WarningCode::RtfFallbackFailed)
+        .collect();
+    assert_eq!(
+        rtf_warnings.len(),
+        1,
+        "expected exactly one rtf_fallback_failed warning"
+    );
     assert!(
-        has_plain || has_rtf_warning || message.selected_body.is_some(),
-        "ascii fixture: expect plain selected body, another selected body, or RTF fallback warning (documented in tests/fixtures/README.md)"
+        rtf_warnings[0].message.contains("plain text body is used"),
+        "warning should clarify plain text selection: {}",
+        rtf_warnings[0].message
+    );
+}
+
+#[test]
+fn msg_parser_ascii_has_no_attachment_bytes_on_model() {
+    let path = fixture_path("msg_parser_ascii.msg");
+    let parts = parse_msg_parsed(&path).expect("parse_msg_parsed");
+    assert!(
+        parts.attachment_payloads.is_empty(),
+        "ascii fixture has no attachment payloads"
+    );
+    let serialized_debug = format!("{:?}", parts.message.attachments);
+    assert!(
+        !serialized_debug.contains("bytes"),
+        "Attachment metadata must not embed payload bytes"
     );
 }
 

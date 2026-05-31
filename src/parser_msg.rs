@@ -164,11 +164,16 @@ fn collect_bodies(outlook: &Outlook, warnings: &mut Vec<ConversionWarning>) -> V
                 });
             }
             _ if !outlook.rtf_compressed.trim().is_empty() => {
+                let message = if outlook.body.trim().is_empty() {
+                    "RTF body present but HTML could not be extracted from RTF"
+                } else {
+                    "RTF body present; HTML could not be extracted from RTF (plain text body is used)"
+                };
                 push_unique_warning(
                     warnings,
                     ConversionWarning::new(
                         WarningCode::RtfFallbackFailed,
-                        "RTF body present but HTML could not be extracted from RTF",
+                        message,
                         WarningSeverity::Warning,
                     ),
                 );
