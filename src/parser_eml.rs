@@ -228,19 +228,29 @@ fn note_encoding_problem(
     }
 }
 
+/// Chooses `selected_body` for `.eml`: native HTML beats plain; generated HTML only if plain is absent.
+///
+/// `mail-parser` may expose plain-only messages in the HTML slot (`BodyKind::GeneratedHtml`).
+/// Those must not displace a real `text/plain` part (see MVP reality check).
 fn select_body(message: &mut NormalizedMessage) {
-    let html_index = message
+    let native_html_index = message
         .bodies
         .iter()
-        .position(|body| matches!(body.kind, BodyKind::Html | BodyKind::GeneratedHtml));
+        .position(|body| body.kind == BodyKind::Html);
     let plain_index = message
         .bodies
         .iter()
         .position(|body| body.kind == BodyKind::PlainText);
+    let generated_html_index = message
+        .bodies
+        .iter()
+        .position(|body| body.kind == BodyKind::GeneratedHtml);
 
-    let selected = if let Some(index) = html_index {
+    let selected = if let Some(index) = native_html_index {
         Some((index, message.bodies[index].kind))
     } else if let Some(index) = plain_index {
+        Some((index, message.bodies[index].kind))
+    } else if let Some(index) = generated_html_index {
         Some((index, message.bodies[index].kind))
     } else {
         push_unique_warning(
@@ -400,14 +410,37 @@ Hello plain world.
         assert_eq!(msg.from().unwrap().address, "sender@example.com");
         assert_eq!(msg.to().len(), 1);
         assert!(msg.bodies.iter().any(|b| b.kind == BodyKind::PlainText));
-        let selected = msg.selected_body.unwrap().kind;
-        assert!(
-            matches!(
-                selected,
-                BodyKind::Html | BodyKind::GeneratedHtml | BodyKind::PlainText
-            ),
-            "expected HTML preference or plain, got {selected:?}"
+        assert_eq!(msg.selected_body.unwrap().kind, BodyKind::PlainText);
+        let preferred = msg.bodies.iter().find(|b| b.is_preferred).unwrap();
+        assert_eq!(preferred.kind, BodyKind::PlainText);
+    }
+
+    #[test]
+    fn generated_html_does_not_displace_plain_text() {
+        let msg = parse_fixture(
+            "\
+From: sender@example.com
+To: recipient@example.com
+Subject: Plain only
+Date: Sat, 01 Jan 2022 12:00:00 +0000
+Message-ID: <plain-only@example.com>
+Content-Type: text/plain; charset=utf-8
+
+Only plain text here.
+",
         );
+
+        assert!(msg.bodies.iter().any(|b| b.kind == BodyKind::PlainText));
+        if msg.bodies.iter().any(|b| b.kind == BodyKind::GeneratedHtml) {
+            assert_eq!(msg.selected_body.unwrap().kind, BodyKind::PlainText);
+        }
+    }
+
+    #[test]
+    fn plain_eml_fixture_selects_plain_text() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plain.eml");
+        let msg = parse_eml(&path).unwrap();
+        assert_eq!(msg.selected_body.unwrap().kind, BodyKind::PlainText);
     }
 
     #[test]

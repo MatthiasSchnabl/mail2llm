@@ -1,6 +1,6 @@
 ---
 source: tests/regression_snapshots.rs
-expression: render_html_message(&message)
+expression: stabilize_paths(render_html_message(message))
 ---
 <!DOCTYPE html>
 <html lang="en">
@@ -42,7 +42,8 @@ ul.plain-list { padding-left: 1.25rem; }
 <section class="body">
 <h2>Body</h2>
 <div class="body-content">
-Hello from the plain fixture.<br>
+<p class="body-note">Plain text body (not HTML).</p>
+<pre class="plain-body">Hello&#32;from&#32;the&#32;plain&#32;fixture.&#10;</pre>
 </div>
 </section>
 </body>

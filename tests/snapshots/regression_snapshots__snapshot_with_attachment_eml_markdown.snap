@@ -14,8 +14,6 @@ expression: stabilize_paths(render_markdown_message(message))
 - Date: —
 
 ## Body
-_Body was HTML. Basic HTML-to-Markdown conversion was applied._
-
 Body with attachment
 
 ## Attachments
