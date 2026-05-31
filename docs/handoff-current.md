@@ -15,9 +15,9 @@ Dieses Dokument beschreibt den **Ist-Stand im Repository** (Code + Git), nicht d
 | Feld | Wert |
 |------|------|
 | Branch | `master` |
-| HEAD | `a616da6` — `fix: clarify rtf msg fallback behavior` |
+| HEAD | `346dcbf` — `docs: sync readme with current implementation` |
 | Backlog P1–P10 | abgeschlossen (siehe `docs/pilot-report.md`, Commit `a0e807b`) |
-| Nachgelagerte Commits | UI/UX (`57927a6`–`accb1d0`), Refactor (`426fe7a`), HTML→MD-Fix (`eafd790`), Tabellen/Assets-MD/`--overwrite` (`696fcaa`), EML Body-Auswahl (`4f5bd83`), RTF/MSG-Klarstellung (`a616da6`) |
+| Nachgelagerte Commits | UI/UX (`57927a6`–`accb1d0`), Refactor (`426fe7a`), HTML→MD-Fix (`eafd790`), Tabellen/Assets-MD/`--overwrite` (`696fcaa`), EML Body-Auswahl (`4f5bd83`), RTF/MSG-Klarstellung (`a616da6`), Doku-Sync (`346dcbf`) |
 
 ## 3. Umgesetzte Phasen
 
@@ -39,6 +39,7 @@ Dieses Dokument beschreibt den **Ist-Stand im Repository** (Code + Git), nicht d
 | — EML Plain-vs-HTML-Heuristik | erledigt | `4f5bd83` | siehe Abschnitt 3.1 |
 | — MSG-insta-Fixtures | erledigt | `8fc8f57` | 3× `.msg`, insta MD/HTML, `parser_msg` unverändert |
 | — RTF/MSG-Verhalten | erledigt | `a616da6` | siehe Abschnitt 3.2 |
+| — Doku-Sync / README-Abgleich | erledigt | `346dcbf` | siehe Abschnitt 3.3 |
 
 ### 3.1 EML Plain-vs-HTML-Heuristik (erledigt, `4f5bd83`)
 
@@ -67,6 +68,20 @@ Dieses Dokument beschreibt den **Ist-Stand im Repository** (Code + Git), nicht d
 | Snapshots | ASCII-MSG MD/HTML bewusst aktualisiert (Warning-Text) |
 | CHRAG-Report | `chat-history-rag/docs/reports/mail2llm-rtf-msg-real-task-result.md` |
 
+### 3.3 Doku-Sync / README-Abgleich (erledigt, `346dcbf`)
+
+| Aspekt | Stand |
+|--------|--------|
+| Commit | `346dcbf55483659ec66db71b1af3a8aa8e0ba188` — `docs: sync readme with current implementation` |
+| Code | **unverändert** |
+| Tests / Snapshots / Fixtures | **unverändert** |
+| `README.md` | wieder synchron zum Implementierungsstand (CLI, P5b–P10, Post-P10, Parser, Security, Grenzen); `--manifest` / `--assets` ohne „(later)“ |
+| `docs/backlog.md` | P1–P10 als erledigt; nachgelagerte vs. optionale Punkte getrennt |
+| `docs/mvp-reality-check.md` | Plain→HTML als **historischer, behobener** Befund (`4f5bd83`) |
+| `tests/fixtures/README.md` | Markdown-Tabellenformat repariert (formal) |
+| CHRAG Context Package | **326** (`recommendation_confidence: medium`, `false_context: nein`) |
+| CHRAG-Report | `chat-history-rag/docs/reports/mail2llm-doc-sync-real-task-result.md` |
+
 ## 4. Tatsächlich funktionierende CLI-Optionen
 
 | Option | Status | Bemerkung |
@@ -84,8 +99,6 @@ Dieses Dokument beschreibt den **Ist-Stand im Repository** (Code + Git), nicht d
 | (ohne Flag) | — | `cargo run` startet Wizard, wenn stdin TTY |
 
 **Nicht implementiert** (laut `docs/concept.md` §11, optional später): `--color-mode`, `--sanitize-html` (separater Modus), `-v`/Verbosity-Stufen.
-
-**README-Drift:** In `README.md` stehen bei `--manifest` / `--assets` noch Hinweise „(later)“ — im Code sind beide **implementiert**.
 
 ## 5. Parser-Stand
 
@@ -177,7 +190,6 @@ Letzter dokumentierter Lauf (nach Format-Bereinigung): alle drei grün.
 | `.msg` insta-Snapshots nur für 3 msg_parser-Fixtures | Testabdeckung | seit MSG-Fixtures-Task; kein breiter Nutzer-Korpus |
 | RTF in MSG nicht gerendert | Scope | dokumentiert (`a616da6`); Warning + Plain wenn vorhanden; RTF-only ohne Plain → `missing_body` |
 | `styled_runs` selten aus Parser befüllt | Lücke | meist HTML→MD-Heuristik |
-| README vs. Code (manifest/assets) | Doku | `README.md` veraltet |
 | `cargo fmt` auf master war bis Chore ausstehend | Tooling | behoben in separatem Commit |
 
 ## 11. Explizite Nicht-Ziele
@@ -198,12 +210,12 @@ Keine feste Priorisierung — nur Kandidaten mit Begründung:
 
 | Kandidat | Begründung |
 |----------|------------|
-| **Doku-Sync** | `README.md` (manifest/assets „later“ teils behoben), `handoff-p1-p6.md`, `mvp-reality-check.md` |
-| **Realmail-Smoke** | nicht-sensitive lokale Beispiele (`local_samples/`, gitignored) gegen IKEA/Plain-Regression |
-| **Packaging/Release** | P1–P10 + Qualitätsfixes stabil — erst nach weiterer Qualitätsprüfung (Realmail, Gates) |
+| **Realmail-Smoke** | nicht-sensitive lokale Beispiele (`local_samples/`, `local_out/`, gitignored) gegen IKEA/Plain-Regression; nächster sinnvoller Qualitätsschritt |
+| **Packaging/Release** | P1–P10 + Doku-Sync stabil — **erst nach** Realmail-Smoke und grünen Gates |
+| **CHRAG Re-Ingestion** | `handoff-current.md` (dieses Update) + `mvp-reality-check.md` + `README.md` neu ingestieren vor nächstem CHRAG-Task |
 | **CLI-Finalisierung** | `--color-mode`, `--sanitize-html`, Verbosity aus `concept.md` §11 noch offen |
 | **RTF→Text/MD** | bewusst out of scope; RTF-only MSG ohne Plain bleibt schwach (`missing_body`) |
-| **CHRAG Re-Ingestion** | Nach diesem Handoff-Update: `handoff-current.md` + `mvp-reality-check.md` neu ingestieren |
+| ~~Doku-Sync~~ | erledigt (`346dcbf`); siehe Abschnitt 3.3 |
 
 P8/P7/P5b sind **nicht** mehr offene Implementierungs-Backlog-Items.
 
@@ -215,7 +227,8 @@ P8/P7/P5b sind **nicht** mehr offene Implementierungs-Backlog-Items.
 | Context Package **306** (Projekt **5769**) | **False Context: nein** — kein dominanter `chrag-pilot-log`-Chunk in Slim-Ingestion |
 | Scope-Grenzen im Package | **brauchbar** (§14/§15-Äquivalent), aber teils gegen veraltetes Handoff |
 | `recommendation` | **conflicted** — „P5b vor P7“, obwohl P5b/P7 im Repo längst committed |
-| Nächster CHRAG-Test | Ingestion-Basis: **`docs/handoff-current.md`** + **`docs/mvp-reality-check.md`**; **nicht** `handoff-p1-p6.md` allein; optional `concept.md` nur für Normativ, nicht `chrag-pilot-log.md` für Implementierungsfragen |
+| Context Package **326** (Doku-Sync) | **partial positiv** — Scope korrekt, Recommendation brauchbar; volles Package im Prompt fehlte, Ergänzung via `handoff-current.md` nötig |
+| Nächster CHRAG-Test | Ingestion-Basis: **`docs/handoff-current.md`** + **`docs/mvp-reality-check.md`** + **`README.md`**; **nicht** `handoff-p1-p6.md` allein; optional `concept.md` nur für Normativ, nicht `chrag-pilot-log.md` für Implementierungsfragen |
 
 **Empfohlene CHRAG-Ingestion-Quellen (Slim):**
 
