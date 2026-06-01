@@ -19,22 +19,84 @@ Backlog **P1–P10** is complete. Post-P10 quality and UX fixes are on `master` 
 
 **Post-P10 (selected):** table flattening and `cid:` image refs in Markdown (`696fcaa`), `--overwrite`, terminal UI / German wizard (`57927a6`–`accb1d0`), EML plain-vs-HTML body selection (`4f5bd83`), MSG regression fixtures (`8fc8f57`), RTF/MSG warning clarity (`a616da6`).
 
-## Build
+## Installation
+
+Requires a [Rust toolchain](https://www.rust-lang.org/tools/install) (stable). From the repository root:
 
 ```bash
 cargo build --release
 ```
 
+The CLI binary is written to:
+
+```text
+target/release/mail2llm      # Linux / macOS
+target\release\mail2llm.exe  # Windows
+```
+
+You can run it from that path, copy it elsewhere, or add the directory to your `PATH`.
+
+**GitHub Pre-Release (planned):** pre-built binaries for Linux and Windows may be published on GitHub Releases so you can download instead of building locally. Until then, use `cargo build --release` as above.
+
+## Output formats (LLM default)
+
+| `--format` | Use case |
+|------------|----------|
+| **`md`** (recommended default) | LLM ingestion, NotebookLM-style workflows, RAG pipelines — structured, text-first artifacts |
+| **`html`** | Higher layout fidelity and human archival review; mail HTML is sanitized (see [Security (HTML)](#security-html)) |
+| **`both`** | Side-by-side check: compare Markdown conversion with sanitized HTML; useful for smoke tests and QA |
+
+For production LLM workflows, prefer **`--format md`**. Add **`--assets`** when inline images or attachments should be extracted and referenced from Markdown. Add **`--manifest`** when you need a machine-readable summary of outputs, asset paths, and conversion warnings per mail.
+
 ## Usage
+
+With a TTY and without full flags, `cargo run` starts an interactive German wizard (`dialoguer`). Use **`--batch`** for scripts and CI (requires `--input`, `--output`, and `--format`).
 
 ```bash
 mail2llm --help
-mail2llm --input ./mails --output ./out --format md
-mail2llm --input ./mails --output ./out --format both --recursive --manifest --assets
-mail2llm --batch --input ./mails --output ./out --format both --recursive --manifest --assets --overwrite replace
 ```
 
-With a TTY and without full flags, `cargo run` starts an interactive German wizard (`dialoguer`). Use `--batch` for scripts/CI (requires `--input`, `--output`, `--format`).
+### Examples by platform
+
+Replace `./mails` and `./out` with your input and output directories. Examples use batch mode, Markdown output, recursive scan, assets, manifest, and repeatable overwrites.
+
+**Linux / Bash**
+
+```bash
+./target/release/mail2llm --batch \
+  --input ./mails --output ./out \
+  --format md --recursive \
+  --assets --manifest --overwrite replace
+```
+
+**Windows PowerShell**
+
+```powershell
+.\target\release\mail2llm.exe --batch `
+  --input .\mails --output .\out `
+  --format md --recursive `
+  --assets --manifest --overwrite replace
+```
+
+**Windows cmd.exe**
+
+```cmd
+target\release\mail2llm.exe --batch ^
+  --input .\mails --output .\out ^
+  --format md --recursive ^
+  --assets --manifest --overwrite replace
+```
+
+**Smoke / review (`both` formats)**
+
+```bash
+./target/release/mail2llm --batch \
+  --input ./mails --output ./out \
+  --format both --recursive \
+  --assets --manifest --overwrite replace
+```
+
+**Less console output:** add `--quiet` / `-q` (errors and summary only).
 
 ### Options
 
@@ -56,6 +118,20 @@ With a TTY and without full flags, `cargo run` starts an interactive German wiza
 - **HTML:** standalone document; mail HTML after sanitization; plain/RTF escaped in `<pre class="plain-body">`.
 - **Manifest / assets:** sidecars respect `--overwrite` together with `.md`/`.html`.
 
+## Privacy and local files
+
+**Do not commit real mail or local conversion output to this repository.**
+
+| Path | Purpose | Git |
+|------|---------|-----|
+| `local_samples/` | Your local test corpus (real or synthetic `.eml` / `.msg`) | gitignored — never commit |
+| `local_out/` | CLI output from local runs | gitignored — never commit |
+| `tests/fixtures/` | Anonymized regression fixtures only | committed (no real user mail) |
+
+- Use **`local_samples/`** and **`local_out/`** only on your machine for smoke tests and pilots (see `.gitignore`).
+- **Smoke reports** (e.g. under `docs/`) must not contain mail bodies, attachments, or PII — document only technical results (counts, exit codes, warning codes, file types).
+- Regression tests use synthetic `.eml` and MIT-licensed `msg_parser` `.msg` samples (`tests/fixtures/README.md`).
+
 ## Parser behavior
 
 ### EML (`src/parser_eml.rs`)
@@ -75,7 +151,7 @@ Mail HTML is untrusted. `src/sanitize.rs` uses `ammonia` plus extra filters: scr
 - No full RTF→HTML or RTF→Markdown renderer (RTF-only MSG without plain → weak/`missing_body`).
 - HTML→MD is heuristic (complex tables, newsletter footers may leave noise).
 - Inline images without `--assets` may stay as `[image]` or unresolved `cid:`.
-- Regression fixtures are synthetic / `msg_parser` MIT samples only — **do not commit real user mail**.
+- Regression fixtures are synthetic / `msg_parser` MIT samples only — see [Privacy and local files](#privacy-and-local-files).
 
 ## Development
 
@@ -87,4 +163,4 @@ cargo clippy --all-targets --all-features -- -D warnings
 
 Regression: `tests/regression_snapshots.rs` (4× `.eml` + 3× `.msg` × MD/HTML insta snapshots). Fixture notes: `tests/fixtures/README.md`.
 
-See `docs/handoff-current.md`, `docs/concept.md`, `docs/backlog.md`, `docs/mvp-reality-check.md`.
+See `docs/handoff-current.md`, `docs/concept.md`, `docs/backlog.md`, `docs/mvp-reality-check.md`, `docs/reports/release-readiness-check.md`.
