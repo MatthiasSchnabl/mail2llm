@@ -1,0 +1,21 @@
+---
+source: tests/regression_document_snapshots.rs
+expression: stabilize_paths(render_document_markdown_message(document))
+---
+# (no title)
+
+## Metadata
+- Source: $MAIL2LLM_ROOT/tests/fixtures/pdf/headings_lists.pdf
+- Format: Pdf
+- Author: —
+- Pages: 1
+- Created: —
+
+## Body
+## Seite 1
+Heading One Heading Two - First bullet item - Second bullet item
+
+- Third bullet item
+
+## Warnings
+- **[pdf_partial_extraction]** removed 1 repetitive header/footer line(s) during post-processing

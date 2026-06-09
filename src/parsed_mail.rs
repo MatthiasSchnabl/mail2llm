@@ -41,6 +41,10 @@ impl ParsedMail {
                 message: parsed.message,
                 attachment_payloads: parsed.attachment_payloads,
             }),
+            MailFileKind::Pdf => Err(crate::error::Mail2llmError::PdfParseFailed {
+                path,
+                detail: "use ParsedDocument::load for PDF files".into(),
+            }),
         }
     }
 }

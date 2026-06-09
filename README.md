@@ -1,6 +1,6 @@
 # mail2llm
 
-Rust CLI to convert `.eml` and `.msg` mail files to Markdown and HTML for LLM ingestion and archival review.
+Rust CLI to convert `.eml`, `.msg`, and `.pdf` files to Markdown and HTML for LLM ingestion and archival review.
 
 ## Status
 
@@ -16,6 +16,7 @@ Backlog **P1–P10** is complete. Post-P10 quality and UX fixes are on `master` 
 | P8 | `--assets` → `{mail}.assets/`; `--manifest` → `{mail}.manifest.json` |
 | P9 | Anonymized `.eml` + MIT `msg_parser` `.msg` fixtures; `insta` MD/HTML snapshots |
 | P10 | Pilot report: `docs/pilot-report.md` |
+| PDF-0 | Standalone `.pdf` in scanner + CLI; `unpdf` parser; manifest `source_format: "pdf"` |
 
 **Post-P10 (selected):** table flattening and `cid:` image refs in Markdown (`696fcaa`), `--overwrite`, terminal UI / German wizard (`57927a6`–`accb1d0`), EML plain-vs-HTML body selection (`4f5bd83`), MSG regression fixtures (`8fc8f57`), RTF/MSG warning clarity (`a616da6`).
 
@@ -38,6 +39,49 @@ You can run it from that path, copy it elsewhere, or add the directory to your `
 
 **GitHub Pre-Release (planned):** pre-built binaries for Linux and Windows may be published on GitHub Releases so you can download instead of building locally. Until then, use `cargo build --release` as above.
 
+### Windows 11 setup
+
+Requires a [Rust toolchain](https://www.rust-lang.org/tools/install) (stable) and **PowerShell 5.1+** (recommended over cmd.exe).
+
+**Recommended:** one-time setup for the local `Program\` folder and global `mail2llm` command in cmd:
+
+```powershell
+.\scripts\setup-program.ps1
+```
+
+This creates:
+
+| Path | Purpose |
+|------|---------|
+| `Program\mail2llm.exe` | CLI binary |
+| `Program\local_samples\` | **Your input** `.eml` / `.msg` / `.pdf` files |
+| `Program\local_out\` | **Converted output** |
+
+After setup, open a **new** cmd window and run `mail2llm` from anywhere. Interactive mode defaults to `Program\local_samples` and `Program\local_out` via `MAIL2LLM_HOME`.
+
+See [`Program/README.md`](Program/README.md) for details.
+
+Other scripts (repository root):
+
+```powershell
+.\scripts\build-release.ps1          # build only
+.\scripts\install-windows.ps1        # install to %LOCALAPPDATA%\Programs\mail2llm
+.\scripts\package-windows.ps1        # ZIP under dist\
+```
+
+Smoke test with committed fixtures:
+
+```powershell
+.\target\release\mail2llm.exe --batch `
+  --input .\tests\fixtures --output .\local_out `
+  --format both --recursive `
+  --assets --manifest --overwrite replace
+```
+
+Without full CLI flags on a TTY, the interactive German wizard starts automatically. Use `--batch` for scripts.
+
+See [`docs/windows-smoke-report.md`](docs/windows-smoke-report.md) for the Windows verification checklist and latest smoke results.
+
 ## Output formats (LLM default)
 
 | `--format` | Use case |
@@ -46,7 +90,7 @@ You can run it from that path, copy it elsewhere, or add the directory to your `
 | **`html`** | Higher layout fidelity and human archival review; mail HTML is sanitized (see [Security (HTML)](#security-html)) |
 | **`both`** | Side-by-side check: compare Markdown conversion with sanitized HTML; useful for smoke tests and QA |
 
-For production LLM workflows, prefer **`--format md`**. Add **`--assets`** when inline images or attachments should be extracted and referenced from Markdown. Add **`--manifest`** when you need a machine-readable summary of outputs, asset paths, and conversion warnings per mail.
+For production LLM workflows, prefer **`--format md`**. Add **`--assets`** when inline images or mail attachments should be extracted and referenced from Markdown (mail only; PDFs have no asset extraction in PDF-0). Add **`--manifest`** when you need a machine-readable summary of outputs, asset paths, and conversion warnings per file.
 
 ## Usage
 
@@ -106,8 +150,8 @@ target\release\mail2llm.exe --batch ^
 | `--output <PATH>` | Output directory |
 | `--format <md\|html\|both>` | Output format |
 | `--recursive` | Scan directories recursively |
-| `--manifest` | Write JSON manifest per mail (`outputs`, `assets`, `warnings`) |
-| `--assets` | Extract attachments and inline assets to `{stem}.assets/` |
+| `--manifest` | Write JSON manifest per file (`outputs`, `assets`, `warnings`) |
+| `--assets` | Extract mail attachments and inline assets to `{stem}.assets/` |
 | `--overwrite <skip\|fail\|replace>` | Behavior when outputs exist (default: `skip`) |
 | `--batch` | Non-interactive mode |
 | `--quiet` / `-q` | Errors and summary only |
@@ -146,9 +190,17 @@ Body selection: **Html** → **GeneratedHtml** (from RTF when available) → **P
 
 Mail HTML is untrusted. `src/sanitize.rs` uses `ammonia` plus extra filters: scripts, iframes, forms, event handlers, and external `img src` removed; `javascript:` / `data:` links filtered; inline styles allowlisted. Plain text is escaped via `ammonia::clean_text`.
 
+## PDF (PDF-0)
+
+- Standalone `.pdf` files are scanned alongside `.eml` / `.msg` (single file or directory, with `--recursive`).
+- Text extraction via `unpdf`; scanned/image-only PDFs emit `pdf_scanned_no_text` without crashing.
+- OCR is not supported (see `docs/concept.md`).
+- PDF attachments inside mails are not extracted yet (planned PDF-1).
+
 ## Known limits
 
 - No full RTF→HTML or RTF→Markdown renderer (RTF-only MSG without plain → weak/`missing_body`).
+- PDF table/layout fidelity is limited; complex business PDFs may need manual review.
 - HTML→MD is heuristic (complex tables, newsletter footers may leave noise).
 - Inline images without `--assets` may stay as `[image]` or unresolved `cid:`.
 - Regression fixtures are synthetic / `msg_parser` MIT samples only — see [Privacy and local files](#privacy-and-local-files).
@@ -161,6 +213,6 @@ cargo test
 cargo clippy --all-targets --all-features -- -D warnings
 ```
 
-Regression: `tests/regression_snapshots.rs` (4× `.eml` + 3× `.msg` × MD/HTML insta snapshots). Fixture notes: `tests/fixtures/README.md`.
+Regression: `tests/regression_snapshots.rs` (mail MD/HTML insta) and `tests/regression_document_snapshots.rs` (2× PDF × MD/HTML). Fixture notes: `tests/fixtures/README.md`, `tests/fixtures/pdf/README.md`.
 
 See `docs/handoff-current.md`, `docs/concept.md`, `docs/backlog.md`, `docs/mvp-reality-check.md`, `docs/reports/release-readiness-check.md`.

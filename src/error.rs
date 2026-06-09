@@ -37,6 +37,9 @@ pub enum Mail2llmError {
     #[error("failed to parse .msg at {}: {detail}", path.display())]
     ParseMsg { path: PathBuf, detail: String },
 
+    #[error("failed to parse PDF at {}: {detail}", path.display())]
+    PdfParseFailed { path: PathBuf, detail: String },
+
     #[error("output already exists: {}", path.display())]
     OutputExists { path: PathBuf },
 

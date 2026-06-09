@@ -19,6 +19,9 @@ impl From<MailFileKind> for MessageFormat {
         match kind {
             MailFileKind::Eml => Self::Eml,
             MailFileKind::Msg => Self::Msg,
+            MailFileKind::Pdf => {
+                unreachable!("PDF inputs use DocumentFormat, not MessageFormat")
+            }
         }
     }
 }

@@ -9,6 +9,10 @@ pub enum WarningCode {
     UnsafeHtmlRemoved,
     AttachmentSkipped,
     InlineResourceUnresolved,
+    PdfScannedNoText,
+    PdfEncryptedUnreadable,
+    PdfPartialExtraction,
+    PdfParserError,
 }
 
 impl WarningCode {
@@ -21,6 +25,10 @@ impl WarningCode {
             Self::UnsafeHtmlRemoved => "unsafe_html_removed",
             Self::AttachmentSkipped => "attachment_skipped",
             Self::InlineResourceUnresolved => "inline_resource_unresolved",
+            Self::PdfScannedNoText => "pdf_scanned_no_text",
+            Self::PdfEncryptedUnreadable => "pdf_encrypted_unreadable",
+            Self::PdfPartialExtraction => "pdf_partial_extraction",
+            Self::PdfParserError => "pdf_parser_error",
         }
     }
 }

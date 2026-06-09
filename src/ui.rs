@@ -23,6 +23,7 @@ pub struct Ui {
 pub struct RunSummaryView {
     pub parsed_eml: usize,
     pub parsed_msg: usize,
+    pub parsed_pdf: usize,
     pub rendered_md: usize,
     pub rendered_html: usize,
     pub written_manifests: usize,
@@ -100,17 +101,23 @@ impl Ui {
             .iter()
             .filter(|f| f.kind == MailFileKind::Msg)
             .count();
+        let pdf = scan
+            .files
+            .iter()
+            .filter(|f| f.kind == MailFileKind::Pdf)
+            .count();
         self.bullet(&format!(
-            "{} Mail-Datei(en)  ·  {} .eml  ·  {} .msg",
+            "{} Datei(en)  ·  {} .eml  ·  {} .msg  ·  {} .pdf",
             scan.files.len(),
             eml,
-            msg
+            msg,
+            pdf
         ));
         for warning in &scan.warnings {
             self.scan_warning(warning);
         }
         if scan.files.is_empty() {
-            self.hint("Keine Mail-Dateien im Eingabepfad gefunden.");
+            self.hint("Keine .eml-, .msg- oder .pdf-Dateien im Eingabepfad gefunden.");
         }
         self.blank();
     }
@@ -130,6 +137,7 @@ impl Ui {
         let kind_label = match kind {
             MailFileKind::Eml => "eml",
             MailFileKind::Msg => "msg",
+            MailFileKind::Pdf => "pdf",
         };
         let file = path
             .file_name()
@@ -201,6 +209,27 @@ impl Ui {
         self.blank();
     }
 
+    pub fn begin_document(&self, path: &Path, title: Option<&str>, warnings: usize) {
+        let file = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("document");
+        let headline = format!("{file}  (pdf)");
+        let headline_line = if self.color {
+            self.indent(&style(&headline).bold().to_string())
+        } else {
+            self.indent(&headline)
+        };
+        let _ = self.term.write_line(&headline_line);
+        let title_text = title.filter(|s| !s.is_empty()).unwrap_or("(kein Titel)");
+        self.detail("Titel", title_text);
+        self.detail("Warnungen", &format!("{warnings}"));
+    }
+
+    pub fn document_done(&self) {
+        self.blank();
+    }
+
     pub fn hint_public(&self, text: &str) {
         let _ = self.term.write_line(&self.hint_text(text));
     }
@@ -221,6 +250,9 @@ impl Ui {
         }
         if summary.parsed_msg > 0 {
             self.summary_row("Geparst (.msg)", summary.parsed_msg);
+        }
+        if summary.parsed_pdf > 0 {
+            self.summary_row("Geparst (.pdf)", summary.parsed_pdf);
         }
         if write_md {
             self.summary_row("Markdown geschrieben", summary.rendered_md);
@@ -249,10 +281,10 @@ impl Ui {
             let _ = self
                 .term
                 .write_line(&self.status_line_text(StatusTag::Failed, &msg));
-        } else if summary.parsed_eml + summary.parsed_msg == 0 {
-            let _ = self
-                .term
-                .write_line(&self.hint_text("Es wurden keine Mails konvertiert."));
+        } else if summary.parsed_eml + summary.parsed_msg + summary.parsed_pdf == 0 {
+            let _ = self.term.write_line(&self.hint_text(
+                "Es wurden keine Dateien konvertiert (.eml, .msg oder .pdf).",
+            ));
         } else {
             let msg = format!("Fertig. Ausgabe: {}", cli.output_path().display());
             let _ = self

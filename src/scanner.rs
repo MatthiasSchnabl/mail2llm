@@ -1,4 +1,4 @@
-//! Input file and directory scanning for `.eml` and `.msg` files.
+//! Input file and directory scanning for `.eml`, `.msg`, and `.pdf` files.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,6 +12,8 @@ pub enum MailFileKind {
     Eml,
     /// Outlook `.msg` file.
     Msg,
+    /// PDF document.
+    Pdf,
 }
 
 /// A mail file discovered during scanning.
@@ -41,7 +43,7 @@ pub struct ScanOptions {
     pub recursive: bool,
 }
 
-/// Scan `input` for `.eml` and `.msg` files.
+/// Scan `input` for `.eml`, `.msg`, and `.pdf` files.
 pub fn scan(input: &Path, options: ScanOptions) -> ScanResult {
     let mut result = ScanResult::default();
 
@@ -124,7 +126,7 @@ fn inspect_file(path: &Path, result: &mut ScanResult) {
             if path.is_file() {
                 result.warnings.push(ScanWarning {
                     path: path.to_path_buf(),
-                    message: "unsupported file type; expected .eml or .msg".into(),
+                    message: "unsupported file type; expected .eml, .msg, or .pdf".into(),
                 });
             }
         }
@@ -137,6 +139,8 @@ fn classify_mail_file(path: &Path) -> Option<MailFileKind> {
         Some(MailFileKind::Eml)
     } else if ext.eq_ignore_ascii_case("msg") {
         Some(MailFileKind::Msg)
+    } else if ext.eq_ignore_ascii_case("pdf") {
+        Some(MailFileKind::Pdf)
     } else {
         None
     }
@@ -246,14 +250,15 @@ mod tests {
     }
 
     #[test]
-    fn single_input_file_unsupported_warns() {
+    fn single_input_file_pdf() {
         let tmp = TempDir::new().unwrap();
         let path = tmp.path().join("notes.pdf");
         std::fs::File::create(&path).unwrap();
 
         let result = scan(&path, ScanOptions { recursive: false });
-        assert!(result.files.is_empty());
-        assert_eq!(result.warnings.len(), 1);
+        assert_eq!(result.files.len(), 1);
+        assert_eq!(result.files[0].kind, MailFileKind::Pdf);
+        assert!(result.warnings.is_empty());
     }
 
     #[test]

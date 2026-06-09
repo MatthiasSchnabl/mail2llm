@@ -30,7 +30,7 @@ ul.plain-list { padding-left: 1.25rem; }
 <section class="metadata">
 <h2>Metadata</h2>
 <dl>
-<dt>Source</dt><dd>&#47;home&#47;matthias&#47;Rust&#47;mail2llm&#47;tests&#47;fixtures&#47;msg_parser_plain.msg</dd>
+<dt>Source</dt><dd>$MAIL2LLM_ROOT&#47;tests&#47;fixtures&#47;msg_parser_plain.msg</dd>
 <dt>Format</dt><dd>Msg</dd>
 <dt>Message-ID</dt><dd>—</dd>
 <dt>From</dt><dd>—</dd>

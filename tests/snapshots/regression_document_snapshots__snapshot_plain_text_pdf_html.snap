@@ -1,0 +1,54 @@
+---
+source: tests/regression_document_snapshots.rs
+expression: stabilize_paths(render_document_html_message(document))
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>(no&#32;title) - mail2llm</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #1a1a1a; }
+header { border-bottom: 1px solid #ddd; margin-bottom: 1.5rem; padding-bottom: 0.5rem; }
+section { margin-bottom: 1.5rem; }
+section h2 { font-size: 1.1rem; margin-bottom: 0.5rem; }
+.metadata dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; }
+.metadata dt { font-weight: 600; }
+.metadata dd { margin: 0; }
+.body-content { border: 1px solid #eee; border-radius: 4px; padding: 1rem; background: #fafafa; }
+.body-note { color: #666; font-style: italic; margin-bottom: 0.75rem; }
+.plain-body { white-space: pre-wrap; font-family: inherit; margin: 0; }
+.warnings li { color: #8a4b00; }
+ul.plain-list { padding-left: 1.25rem; }
+</style>
+</head>
+<body>
+<header>
+<h1>(no&#32;title)</h1>
+</header>
+<section class="metadata">
+<h2>Metadata</h2>
+<dl>
+<dt>Source</dt><dd>$MAIL2LLM_ROOT&#47;tests&#47;fixtures&#47;pdf&#47;plain_text.pdf</dd>
+<dt>Format</dt><dd>Pdf</dd>
+<dt>Author</dt><dd>—</dd>
+<dt>Pages</dt><dd>1</dd>
+<dt>Created</dt><dd>—</dd>
+</dl>
+</section>
+<section class="body">
+<h2>Body</h2>
+<div class="body-content">
+<p class="body-note">Markdown body (PDF extraction).</p>
+<pre class="plain-body">##&#32;Seite&#32;1&#10;mail2llm&#32;PDF&#32;fixture:&#32;plain&#32;text.&#32;Deutsch:&#32;Umlaute&#32;ae&#32;oe&#32;ue&#32;ss.&#32;English&#32;body&#32;for&#32;LLM&#32;ingestion.</pre>
+</div>
+</section>
+<section class="warnings">
+<h2>Warnings</h2>
+<ul class="plain-list">
+<li>[info/pdf_partial_extraction] removed&#32;1&#32;repetitive&#32;header&#47;footer&#32;line(s)&#32;during&#32;post-processing</li>
+</ul>
+</section>
+</body>
+</html>

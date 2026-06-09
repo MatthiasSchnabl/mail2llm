@@ -19,3 +19,7 @@ Alle Phasen **P1–P10** sind abgeschlossen (siehe `docs/pilot-report.md`, `docs
 **Nachgelagert (kein Backlog mehr, nur Doku/Qualität):** EML plain-vs-HTML (`4f5bd83`), MSG insta-Fixtures (`8fc8f57`), RTF/MSG-Warnungen (`a616da6`), Realmail-MD-Verbesserungen (`696fcaa`), Terminal-UI/`--batch`/`--quiet`/`--overwrite`.
 
 **Offen (optional, außerhalb P1–P10):** CLI-Finalisierung (`--color-mode`, `--sanitize-html`, Verbosity aus `docs/concept.md` §11), Packaging/Release, breiterer Realmail-Smoke — siehe `docs/handoff-current.md` §12.
+
+**Erledigt (PDF-0):** Standalone `.pdf` im Scanner und CLI (`unpdf`, Manifest `source_format: "pdf"`, insta-Snapshots). Spike-Doku: [`docs/spike-pdf-conversion.md`](spike-pdf-conversion.md).
+
+**Geplant:** PDF-1 (PDF-Anhänge aus Mails), PDF-2 (OCR optional).

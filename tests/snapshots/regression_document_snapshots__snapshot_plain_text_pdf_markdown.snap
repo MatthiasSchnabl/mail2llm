@@ -1,0 +1,19 @@
+---
+source: tests/regression_document_snapshots.rs
+expression: stabilize_paths(render_document_markdown_message(document))
+---
+# (no title)
+
+## Metadata
+- Source: $MAIL2LLM_ROOT/tests/fixtures/pdf/plain_text.pdf
+- Format: Pdf
+- Author: —
+- Pages: 1
+- Created: —
+
+## Body
+## Seite 1
+mail2llm PDF fixture: plain text. Deutsch: Umlaute ae oe ue ss. English body for LLM ingestion.
+
+## Warnings
+- **[pdf_partial_extraction]** removed 1 repetitive header/footer line(s) during post-processing

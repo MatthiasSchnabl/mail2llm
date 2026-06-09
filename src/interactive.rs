@@ -10,10 +10,8 @@ use dialoguer::{theme::ColorfulTheme, Confirm, Input, MultiSelect, Select};
 use crate::cli::{Cli, OutputFormat};
 use crate::error::{Mail2llmError, Result};
 use crate::overwrite::OverwriteMode;
+use crate::runtime_home::{default_input_path, default_output_path};
 use crate::scanner::{self, MailFileKind, ScanOptions, ScanResult, ScannedMailFile};
-
-const DEFAULT_INPUT: &str = "local_samples";
-const DEFAULT_OUTPUT: &str = "local_out";
 
 /// Führt den geführten Dialog aus und füllt `cli` für [`crate::cli::run`].
 pub fn run(cli: &mut Cli) -> Result<()> {
@@ -27,7 +25,7 @@ pub fn run(cli: &mut Cli) -> Result<()> {
     )?;
     let _ = term.write_line("");
 
-    let input = prompt_path(&theme, "Eingabeordner oder -datei", DEFAULT_INPUT)?;
+    let input = prompt_path(&theme, "Eingabeordner oder -datei", &default_input_path())?;
 
     let input_meta = fs_meta(&input)?;
     let recursive = if input_meta.is_dir {
@@ -53,7 +51,7 @@ pub fn run(cli: &mut Cli) -> Result<()> {
         return Err(Mail2llmError::Cancelled);
     }
 
-    let output = prompt_path(&theme, "Ausgabeordner", DEFAULT_OUTPUT)?;
+    let output = prompt_path(&theme, "Ausgabeordner", &default_output_path())?;
 
     let options = select_conversion_with_arrows(&theme, recursive)?;
     apply_options(cli, input, output, selected, options);
@@ -165,6 +163,7 @@ fn file_list_label(file: &ScannedMailFile) -> String {
     let kind = match file.kind {
         MailFileKind::Eml => "eml",
         MailFileKind::Msg => "msg",
+        MailFileKind::Pdf => "pdf",
     };
     let name = file
         .path

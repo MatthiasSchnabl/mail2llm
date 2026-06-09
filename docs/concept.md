@@ -2,7 +2,7 @@
 
 ## 1. Ziel
 
-`mail2llm` ist ein cross-platform Rust-CLI zur Konvertierung von Outlook-/Mail-Dateien aus `.eml` und `.msg` nach Markdown und HTML.
+`mail2llm` ist ein cross-platform Rust-CLI zur Konvertierung von Outlook-/Mail-Dateien (`.eml`, `.msg`) und standalone PDFs (`.pdf`) nach Markdown und HTML.
 
 Primärer Zweck:
 
@@ -22,7 +22,9 @@ Das Tool soll:
 
 * `.eml`-Dateien lesen
 * `.msg`-Dateien lesen
-* beide Formate in ein gemeinsames internes Normalmodell überführen
+* standalone `.pdf`-Dateien lesen (Text-Extraktion, kein OCR)
+* Mail-Formate in ein gemeinsames internes Normalmodell (`NormalizedMessage`) überführen
+* PDFs in ein separates Dokumentmodell (`NormalizedDocument`) überführen
 * Markdown ausgeben
 * HTML ausgeben
 * Attachments und Inline-Ressourcen sichtbar behandeln
@@ -39,7 +41,7 @@ Nicht Bestandteil des MVP:
 * Webservice
 * MCP
 * Datenbank
-* OCR
+* OCR (optional später; gescannte PDFs erhalten eine Warning)
 * PST-/OST-Verarbeitung
 * NotebookLM-API-Integration
 * semantische Mail-Analyse

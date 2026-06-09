@@ -7,24 +7,27 @@ use std::path::{Path, PathBuf};
 use clap::{Parser, ValueEnum};
 use indicatif::{ProgressBar, ProgressStyle};
 
-use crate::assets::{self, ManifestInput};
+use crate::assets::{self, DocumentManifestInput, ManifestInput};
 use crate::error::{Mail2llmError, Result};
 use crate::interactive;
 use crate::overwrite::{write_output_file, OverwriteMode, WriteOutcome};
+use crate::parsed_document::ParsedDocument;
 use crate::parsed_mail::ParsedMail;
 use crate::paths::MailOutputPaths;
 use crate::render_context::build_image_ref_map;
+use crate::render_document_html;
+use crate::render_document_md;
 use crate::render_html;
 use crate::render_md::{self, MarkdownRenderOptions};
 use crate::scanner::{self, MailFileKind, ScanOptions, ScanResult, ScannedMailFile};
 use crate::ui::{RunSummaryView, Ui};
 
-/// Convert `.eml` and `.msg` mail files to Markdown and/or HTML.
+/// Convert `.eml`, `.msg`, and `.pdf` files to Markdown and/or HTML.
 #[derive(Debug, Parser, Clone, PartialEq, Eq)]
 #[command(
     name = "mail2llm",
     version,
-    about = "Konvertiert .eml- und .msg-Dateien nach Markdown und HTML"
+    about = "Konvertiert .eml-, .msg- und .pdf-Dateien nach Markdown und HTML"
 )]
 pub struct Cli {
     /// Input file or directory.
@@ -146,7 +149,7 @@ impl Cli {
     }
 }
 
-/// Validates CLI options, scans input, and converts each mail file.
+/// Validates CLI options, scans input, and converts each input file.
 pub fn run(cli: Cli) -> Result<()> {
     let cli = cli.finalize()?;
     let ui = Ui::new(cli.quiet);
@@ -201,16 +204,34 @@ pub fn run(cli: Cli) -> Result<()> {
             convert_section = true;
         }
 
-        match ParsedMail::load(&file.path, file.kind) {
-            Ok(parsed) => {
-                if process_mail(&ui, &cli, &parsed, write_md, write_html, &mut summary).is_err() {
-                    summary.output_failures += 1;
+        match file.kind {
+            MailFileKind::Pdf => match ParsedDocument::load(&file.path) {
+                Ok(parsed) => {
+                    if process_document(&ui, &cli, &parsed, write_md, write_html, &mut summary)
+                        .is_err()
+                    {
+                        summary.output_failures += 1;
+                    }
                 }
-            }
-            Err(err) => {
-                ui.parse_failed(&file.path, &err);
-                summary.parse_failures += 1;
-            }
+                Err(err) => {
+                    ui.parse_failed(&file.path, &err);
+                    summary.parse_failures += 1;
+                }
+            },
+            MailFileKind::Eml | MailFileKind::Msg => match ParsedMail::load(&file.path, file.kind)
+            {
+                Ok(parsed) => {
+                    if process_mail(&ui, &cli, &parsed, write_md, write_html, &mut summary)
+                        .is_err()
+                    {
+                        summary.output_failures += 1;
+                    }
+                }
+                Err(err) => {
+                    ui.parse_failed(&file.path, &err);
+                    summary.parse_failures += 1;
+                }
+            },
         }
 
         if let Some(bar) = &progress {
@@ -271,6 +292,7 @@ fn process_mail(
     match parsed.kind {
         MailFileKind::Eml => summary.parsed_eml += 1,
         MailFileKind::Msg => summary.parsed_msg += 1,
+        MailFileKind::Pdf => unreachable!("process_mail is only for mail files"),
     }
 
     let message = &parsed.message;
@@ -368,6 +390,84 @@ fn process_mail(
 
     if ui.is_verbose() {
         ui.mail_done();
+    }
+    Ok(())
+}
+
+fn process_document(
+    ui: &Ui,
+    cli: &Cli,
+    parsed: &ParsedDocument,
+    write_md: bool,
+    write_html: bool,
+    summary: &mut RunSummaryView,
+) -> Result<()> {
+    summary.parsed_pdf += 1;
+
+    let document = &parsed.document;
+    if ui.is_verbose() {
+        ui.begin_document(
+            &parsed.source_path,
+            document.title.as_deref(),
+            document.warnings.len(),
+        );
+        for warning in &document.warnings {
+            ui.mail_warning(warning.severity, warning.code.as_str(), &warning.message);
+        }
+    }
+
+    let paths = MailOutputPaths::new(cli.output_path(), cli.input_path(), &parsed.source_path);
+
+    let mut md_written = false;
+    let mut html_written = false;
+
+    if write_md {
+        let md = render_document_md::render_message(document);
+        if write_rendered_file(ui, "Markdown", &paths.markdown(), &md, cli.overwrite)? {
+            summary.rendered_md += 1;
+            md_written = true;
+        }
+    }
+
+    if write_html
+        && write_rendered_file(
+            ui,
+            "HTML",
+            &paths.html(),
+            &render_document_html::render_message(document),
+            cli.overwrite,
+        )?
+    {
+        summary.rendered_html += 1;
+        html_written = true;
+    }
+
+    if cli.manifest {
+        let manifest = assets::build_document_manifest(DocumentManifestInput {
+            document,
+            output_dir: cli.output_path(),
+            paths: &paths,
+            markdown_written: md_written,
+            html_written,
+        });
+        match assets::write_manifest_file(&paths, &manifest, cli.overwrite) {
+            Ok(written) => {
+                if written {
+                    summary.written_manifests += 1;
+                    ui.wrote("Manifest", &paths.manifest());
+                } else {
+                    ui.skipped("Manifest", &paths.manifest(), "existiert bereits");
+                }
+            }
+            Err(err) => {
+                ui.failed("Manifest", &paths.manifest(), &err);
+                return Err(err);
+            }
+        }
+    }
+
+    if ui.is_verbose() {
+        ui.document_done();
     }
     Ok(())
 }

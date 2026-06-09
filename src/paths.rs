@@ -62,11 +62,16 @@ fn mail_base_path(output_dir: &Path, input_root: &Path, source_mail: &Path) -> P
     output_dir.join(file_name)
 }
 
+/// Formats a path for portable output (forward slashes on all platforms).
+pub fn portable_path_display(path: &Path) -> String {
+    path.display().to_string().replace('\\', "/")
+}
+
 /// Relative path from `output_dir` when possible.
 pub fn relative_output_path(output_dir: &Path, path: &Path) -> String {
     path.strip_prefix(output_dir)
-        .map(|relative| relative.display().to_string())
-        .unwrap_or_else(|_| path.display().to_string())
+        .map(portable_path_display)
+        .unwrap_or_else(|_| portable_path_display(path))
 }
 
 #[cfg(test)]

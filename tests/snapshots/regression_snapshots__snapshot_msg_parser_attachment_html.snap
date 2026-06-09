@@ -30,7 +30,7 @@ ul.plain-list { padding-left: 1.25rem; }
 <section class="metadata">
 <h2>Metadata</h2>
 <dl>
-<dt>Source</dt><dd>&#47;home&#47;matthias&#47;Rust&#47;mail2llm&#47;tests&#47;fixtures&#47;msg_parser_attachment.msg</dd>
+<dt>Source</dt><dd>$MAIL2LLM_ROOT&#47;tests&#47;fixtures&#47;msg_parser_attachment.msg</dd>
 <dt>Format</dt><dd>Msg</dd>
 <dt>Message-ID</dt><dd>—</dd>
 <dt>From</dt><dd>Nagisetti,&#32;Satya&#32;&lt;&#47;O&#61;EXCHANGELABS&#47;OU&#61;EXCHANGE&#32;ADMINISTRATIVE&#32;GROUP&#32;(FYDIBOHF23SPDLT)&#47;CN&#61;RECIPIENTS&#47;CN&#61;86F45813C35F4A95827A8DFA04ACF406-SATYAN-SATY&gt;</dd>

@@ -2,7 +2,7 @@
 name = "mail2llm"
 version = "0.1.0"
 edition = "2021"
-description = "Convert .eml and .msg mail files to Markdown and HTML"
+description = "Convert .eml, .msg, and .pdf files to Markdown and HTML"
 license = "MIT OR Apache-2.0"
 
 [lib]
@@ -12,6 +12,10 @@ path = "src/lib.rs"
 [[bin]]
 name = "mail2llm"
 path = "src/main.rs"
+
+[[example]]
+name = "generate_pdf_fixtures"
+path = "examples/generate_pdf_fixtures.rs"
 
 [dependencies]
 ammonia = "4"
@@ -26,6 +30,8 @@ msg_parser = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 walkdir = "2"
+regex = "1"
+unpdf = "0.7.0"
 
 [dev-dependencies]
 insta = "1"

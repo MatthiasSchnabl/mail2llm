@@ -1,6 +1,6 @@
 ---
 source: tests/regression_snapshots.rs
-expression: render_html_message(&message)
+expression: stabilize_paths(render_html_message(message))
 ---
 <!DOCTYPE html>
 <html lang="en">
@@ -30,7 +30,7 @@ ul.plain-list { padding-left: 1.25rem; }
 <section class="metadata">
 <h2>Metadata</h2>
 <dl>
-<dt>Source</dt><dd>&#47;home&#47;matthias&#47;Rust&#47;mail2llm&#47;tests&#47;fixtures&#47;unsafe_html.eml</dd>
+<dt>Source</dt><dd>$MAIL2LLM_ROOT&#47;tests&#47;fixtures&#47;unsafe_html.eml</dd>
 <dt>Format</dt><dd>Eml</dd>
 <dt>Message-ID</dt><dd>unsafe-fixture@example.com</dd>
 <dt>From</dt><dd>alice@example.com</dd>

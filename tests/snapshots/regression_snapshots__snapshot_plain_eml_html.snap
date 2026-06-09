@@ -30,7 +30,7 @@ ul.plain-list { padding-left: 1.25rem; }
 <section class="metadata">
 <h2>Metadata</h2>
 <dl>
-<dt>Source</dt><dd>&#47;home&#47;matthias&#47;Rust&#47;mail2llm&#47;tests&#47;fixtures&#47;plain.eml</dd>
+<dt>Source</dt><dd>$MAIL2LLM_ROOT&#47;tests&#47;fixtures&#47;plain.eml</dd>
 <dt>Format</dt><dd>Eml</dd>
 <dt>Message-ID</dt><dd>plain-fixture@example.com</dd>
 <dt>From</dt><dd>alice@example.com</dd>
@@ -43,7 +43,7 @@ ul.plain-list { padding-left: 1.25rem; }
 <h2>Body</h2>
 <div class="body-content">
 <p class="body-note">Plain text body (not HTML).</p>
-<pre class="plain-body">Hello&#32;from&#32;the&#32;plain&#32;fixture.&#10;</pre>
+<pre class="plain-body">Hello&#32;from&#32;the&#32;plain&#32;fixture.&#13;&#10;</pre>
 </div>
 </section>
 </body>

@@ -9,6 +9,7 @@ use serde::Serialize;
 use crate::error::{Mail2llmError, Result};
 use crate::io_util::write_file;
 use crate::model::{Attachment, AttachmentPayload, MessageFormat, NormalizedMessage};
+use crate::model_document::NormalizedDocument;
 use crate::overwrite::{prepare_asset_directory, write_output_file, OverwriteMode};
 use crate::paths::{self, MailOutputPaths};
 use crate::warnings::{ConversionWarning, WarningSeverity};
@@ -63,6 +64,16 @@ pub struct ManifestInput<'a> {
     pub html_written: bool,
     pub assets: &'a [WrittenAsset],
     pub extra_warnings: &'a [ConversionWarning],
+}
+
+/// Inputs required to build a PDF document manifest.
+#[derive(Debug, Clone, Copy)]
+pub struct DocumentManifestInput<'a> {
+    pub document: &'a NormalizedDocument,
+    pub output_dir: &'a Path,
+    pub paths: &'a MailOutputPaths,
+    pub markdown_written: bool,
+    pub html_written: bool,
 }
 
 pub use paths::MailOutputPaths as OutputPaths;
@@ -162,6 +173,42 @@ pub fn build_manifest(input: ManifestInput<'_>) -> MailManifest {
         },
         assets_dir,
         assets: assets.to_vec(),
+        warnings,
+    }
+}
+
+/// Build a manifest for one converted PDF document.
+pub fn build_document_manifest(input: DocumentManifestInput<'_>) -> MailManifest {
+    let DocumentManifestInput {
+        document,
+        output_dir,
+        paths,
+        markdown_written,
+        html_written,
+    } = input;
+
+    let mut warnings: Vec<ManifestWarning> = document
+        .warnings
+        .iter()
+        .map(manifest_warning)
+        .collect();
+    warnings.sort_by(|a, b| {
+        (a.code.as_str(), a.message.as_str()).cmp(&(b.code.as_str(), b.message.as_str()))
+    });
+    warnings.dedup_by(|a, b| a.code == b.code && a.message == b.message);
+
+    MailManifest {
+        version: MANIFEST_VERSION,
+        source_path: document.source_path.display().to_string(),
+        source_format: "pdf".to_owned(),
+        subject: document.title.clone(),
+        message_id: None,
+        outputs: ManifestOutputs {
+            markdown: markdown_written.then(|| relative_output_path(output_dir, &paths.markdown())),
+            html: html_written.then(|| relative_output_path(output_dir, &paths.html())),
+        },
+        assets_dir: None,
+        assets: Vec::new(),
         warnings,
     }
 }

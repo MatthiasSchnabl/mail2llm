@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::assets::{relative_output_path, WrittenAsset};
-use crate::paths::MailOutputPaths;
+use crate::paths::{portable_path_display, MailOutputPaths};
 
 /// Lookup table for resolving `cid:` and filenames to relative asset paths in markdown.
 #[derive(Debug, Clone, Default)]
@@ -57,7 +57,7 @@ fn relative_asset_href(md_path: &Path, asset_file: &Path) -> String {
     let md_dir = md_path.parent().unwrap_or_else(|| Path::new("."));
     asset_file
         .strip_prefix(md_dir)
-        .map(|p| p.display().to_string())
+        .map(portable_path_display)
         .unwrap_or_else(|_| {
             asset_file
                 .file_name()
